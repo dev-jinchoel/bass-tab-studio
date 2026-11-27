@@ -1,0 +1,395 @@
+// Controller regressions against the real generator.js, with browser boundaries
+// stubbed in a Node VM. DSP quality and real browser media playback are separate
+// checks; this file verifies user actions, project state, and async ownership.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {File} = require('node:buffer');
+const BassInstruments=require('../dist/bass-instruments.js');
+
+const source = fs.readFileSync(path.join(__dirname, '../dist/generator.js'), 'utf8');
+const levelNames = ['beginner', 'intermediate', 'advanced'];
+const copy = value => JSON.parse(JSON.stringify(value));
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return {promise, resolve, reject};
+};
+async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
+async function until(predicate, message) {
+  for (let i = 0; i < 50; i++) { if (predicate()) return; await flush(); }
+  assert.fail(message);
+}
+function score(title = '연습곡', bpm = 120) {
+  return {
+    title, originalTitle: '', artist: '테스트 음원', videoId: '', bpm,
+    firstDownbeat: 0, meter: [4, 4], tuning: [28, 33, 38, 43],
+    kind: 'automatic_low_register_draft', referenceDuration: 8,
+    levels: Object.fromEntries(levelNames.map(level => [level, {
+      title: level, description: '자동 초안', goal: '음정 확인', facts: [],
+      noteCount: 4, fretRange: [0, 0]
+    }])),
+    measures: Array.from({length: 4}, (_, i) => ({
+      index: i + 1, chords: [], notes: Object.fromEntries(levelNames.map(level => [level, [
+        {beat: 0, duration: 4, type: 'note', string: 0, fret: 0, midi: 28, velocity: .7, confidence: .95}
+      ]]))
+    })),
+    sections: [{id: 'part-1', startBar: 1, endBar: 4, label: '전체', tip: ''}]
+  };
+}
+function analysis() {
+  return {duration: 8, bpm: 120, firstDownbeat: 0, meter: [4, 4], mode: 'mixed',
+    events: [{start: 0, end: 1.8, midi: 28, confidence: .95, velocity: .7}]};
+}
+function project(title = '가져온 프로젝트') {
+  return {format: 'bass-practice-project', version: 1, score: score(title), analysis: analysis(),
+    settings: {mode: 'mixed', bpm: 120, firstDownbeat: 0, meter: [4, 4], title}, sourceName: '원곡.wav'};
+}
+function audioFile(name = '첫 곡.wav', duration = 8) {
+  return {name, type: 'audio/wav', size: 1024, metadataDuration: duration,
+    arrayBuffer: async () => new ArrayBuffer(16)};
+}
+function jsonFile(data, textPromise) {
+  return {name: 'project.json', type: 'application/json', size: 4096,
+    text: () => textPromise || Promise.resolve(JSON.stringify(data))};
+}
+
+class Element {
+  constructor(id = '') {
+    this.id = id; this._value = ''; this._html = ''; this.textContent = '';
+    this.checked = false; this.disabled = false; this.hidden = false;
+    this.dataset = {}; this.files = []; this.listeners = new Map(); this.rows = [];
+    this.classList = {add() {}, remove() {}, toggle() {}};
+  }
+  set value(value) { this._value = String(value); }
+  get value() { return this._value; }
+  set innerHTML(html) {
+    this._html = html;
+    if (this.id === 'editorBar'||this.id==='savedTabSelect') this.value = html.match(/<option value="([^"]*)"/)?.[1] || '';
+    if (this.id === 'editorNotes') {
+      this.rows = [...html.matchAll(/<tr data-edit-note="(\d+)">([\s\S]*?)<\/tr>/g)].map(match => {
+        const controls = new Map();
+        for (const field of ['type', 'string', 'finger', 'technique']) {
+          const select = match[2].match(new RegExp(`<select data-edit-${field}[^>]*>([\\s\\S]*?)<\\/select>`));
+          const options = [...(select?.[1] || '').matchAll(/<option value="([^"]*)"([^>]*)>/g)];
+          const control = new Element();
+          control.value = (options.find(option => /\bselected\b/.test(option[2])) || options[0])?.[1] || '';
+          controls.set(`[data-edit-${field}]`, control);
+        }
+        const fret = new Element();
+        fret.value = match[2].match(/<input data-edit-fret[^>]*value="([^"]*)"/)?.[1] || '';
+        controls.set('[data-edit-fret]', fret);
+        return {dataset: {editNote: match[1]}, querySelector: selector => controls.get(selector)};
+      });
+    }
+  }
+  get innerHTML() { return this._html; }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  querySelectorAll(selector) { return selector === 'tr' ? this.rows : []; }
+  scrollIntoView() {}
+  focus() {}
+  click() { return this.dispatch('click'); }
+  async dispatch(type, detail = {}) {
+    const event = {target: this, preventDefault() {}, ...detail};
+    // Intentionally invoke bound handlers even for disabled controls: a correct
+    // lock needs an event-handler guard as well as a disabled visual affordance.
+    await Promise.all((this.listeners.get(type) || []).map(fn => fn(event)));
+  }
+}
+
+async function harness() {
+  const elements = new Map(), workers = [], loads = [], writes = [], compositions = [];
+  const objectURLs = new Map(), revokedURLs = [], timers = new Map(), storage = new Map();
+  const counts = {decoded: 0, metadata: 0, paused: 0};
+  const el = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
+  el('generatorMeter').value = '4/4'; el('generatorMode').value = 'mixed';
+  el('editorLevel').value = 'beginner'; el('rememberProject').checked = true;el('rememberAudio').checked=true;
+  el('generatorStrings').value='4';el('generatorPlayStyle').value='fingerstyle';el('generatorHandSpan').value='compact';
+  let currentScore = score('既存の例'), attachedFile = null;
+  let state = {level: 'beginner', source: 'synth', offset: 0}, nextLoadGate = null;
+  let nextURL = 0, nextTimer = 0;
+  class TestURL extends URL {
+    static createObjectURL(value) { const key = `blob:test-${++nextURL}`; objectURLs.set(key, value); return key; }
+    static revokeObjectURL(key) { revokedURLs.push(key); objectURLs.delete(key); }
+  }
+  class Audio extends Element {
+    constructor() { super('metadata-audio'); this.duration = NaN; this._src = ''; this.sent = false; }
+    set src(value) {
+      this._src = value;
+      if (!value) return;
+      this.duration = objectURLs.get(value)?.metadataDuration ?? 8;
+      queueMicrotask(() => this.metadata());
+    }
+    get src() { return this._src; }
+    metadata() {
+      if (this.sent || !this._src) return;
+      this.sent = true; counts.metadata++;
+      this.onloadedmetadata?.({target: this});
+      for (const fn of this.listeners.get('loadedmetadata') || []) fn({target: this});
+    }
+    load() { if (this._src) queueMicrotask(() => this.metadata()); }
+    pause() {}
+    removeAttribute(name) { if (name === 'src') this._src = ''; }
+  }
+  class OfflineAudioContext {
+    async decodeAudioData() {
+      counts.decoded++;
+      return {duration: 8, sampleRate: 22050, length: 176400, numberOfChannels: 1,
+        getChannelData: () => new Float32Array(176400)};
+    }
+    async close() {}
+  }
+  class Worker {
+    constructor(url) { this.url = String(url); this.terminated = false; workers.push(this); }
+    postMessage(message) { this.message = message; }
+    terminate() { this.terminated = true; }
+    deliver(data) { this.onmessage?.({data}); } // Also simulate an already queued late message.
+    complete(title = this.message.options.title) {
+      this.deliver({id: this.message.id, type: 'result', score: score(title), analysis: analysis()});
+    }
+  }
+  const database = {
+    createObjectStore() {},
+    transaction() {
+      const tx = {objectStore: () => ({
+        get(key) {
+          const request = {};
+          queueMicrotask(() => { request.result = storage.get(key); request.onsuccess?.(); });
+          return request;
+        },
+        put(data, key) {
+          writes.push(data); storage.set(key, data);
+          queueMicrotask(() => tx.oncomplete?.());
+        }
+      })};
+      return tx;
+    }
+  };
+  const indexedDB = {open() {
+    const request = {result: database};
+    queueMicrotask(() => { request.onupgradeneeded?.(); request.onsuccess?.(); });
+    return request;
+  }};
+  const BassPractice = {
+    getScore: () => currentScore, getState: () => ({...state}), getAudioFile: () => attachedFile,
+    getPlaybackSettings:()=>({source:state.source,offsets:{local:state.offset,youtube:0},tempo:currentScore.bpm,level:state.level}),
+    pause() { counts.paused++; }, seekBar(bar) { state.bar = bar; },
+    async loadScore(input, options = {}) {
+      loads.push({score: copy(input), options: {...options}});
+      currentScore = copy(input);
+      if (options.audioFile) attachedFile = options.audioFile;
+      else if (!options.keepAudio) attachedFile = null;
+      if (options.source) state.source = options.source;
+      else if (!options.keepAudio) state.source = attachedFile ? 'local' : 'synth';
+      if (options.level) state.level = options.level;
+      if (!options.keepAudio) state.offset = options.playback?.offsets?.local||0;
+      const gate = nextLoadGate; nextLoadGate = null;
+      if (gate) await gate;
+      return currentScore;
+    }
+  };
+  const BassAnalyzer = {compose(a, options) {
+    compositions.push({analysis: copy(a), options: copy(options)});
+    const next = score(options.title, options.bpm || a.bpm);
+    next.videoId = options.videoId || ''; next.firstDownbeat = options.firstDownbeat ?? a.firstDownbeat;
+    return next;
+  }};
+  let libraryId=0;
+  const libraryMeta=new Map();
+  const BassTabLibrary={
+    async list({includeTrash=false}={}){return [...libraryMeta.values()].filter(row=>includeTrash||!row.trashedAt).reverse();},
+    async get(id){return libraryMeta.get(id)?.trashedAt?null:storage.get(id)||null;},
+    async save(data,{id=null,saveAudio=false}={}){
+      id=id||`tab-${++libraryId}`;
+      const saved={...data,id,audioFile:saveAudio?data.audioFile:null};writes.push(saved);storage.set(id,saved);
+      const row={id,name:saved.name||saved.score.title,stringCount:saved.score.tuning.length,bars:saved.score.measures.length,hasAudio:!!saved.audioFile,savedAt:new Date().toISOString(),trashedAt:null};libraryMeta.set(id,row);return row;
+    },
+    async saveMany(projects){const rows=[];for(const p of projects)rows.push(await this.save(p));return rows;},
+    async trash(id){libraryMeta.get(id).trashedAt=new Date().toISOString();},
+    async restore(id){libraryMeta.get(id).trashedAt=null;},
+    async exportAll(){return {format:'bass-tab-library',version:1,projects:[...storage.values()].map(({id,audioFile,...data})=>data)};}
+  };
+  const window = {BASS_SCORE: score('既存の例'), BassPractice, BassAnalyzer, BassTabLibrary, BassInstruments, Worker,
+    OfflineAudioContext, Audio, indexedDB};
+  const context = vm.createContext({window, Worker, Audio, indexedDB,
+    document: {getElementById: el, baseURI: 'https://test.invalid/', createElement: tag => tag === 'audio' ? new Audio() : new Element()},
+    URL: TestURL, Blob, File, console, queueMicrotask,
+    setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, {fn, ms}); return id; },
+    clearTimeout(id) { timers.delete(id); }
+  });
+  vm.runInContext(source, context, {filename: 'generator.js'});
+  await flush();
+  return {el, window, workers, loads, writes, compositions, counts, revokedURLs, objectURLs, storage, libraryMeta,
+    trigger: (id, type = 'click', detail) => el(id).dispatch(type, detail),
+    async choose(file) { el('generatorAudioInput').files = [file]; await el('generatorAudioInput').dispatch('change'); },
+    async import(file) { el('projectImportInput').files = [file]; await el('projectImportInput').dispatch('change'); },
+    reconnect(file, source = 'local', offset = .2) { attachedFile = file; state.source = source; state.offset = offset; },
+    holdNextLoad(promise) { nextLoadGate = promise; }
+  };
+}
+
+async function generate(h, file) {
+  const index = h.workers.length;
+  await h.choose(file);
+  const pending = h.trigger('generateTabBtn');
+  await until(() => h.workers[index]?.message, 'Audio did not reach the analysis worker');
+  h.workers[index].complete();
+  await pending;
+  assert.equal(h.el('generationStatus').dataset.state, 'success', h.el('generationStatus').textContent);
+}
+
+const checks = [];
+async function check(name, fn) { await fn(); checks.push(name); }
+(async () => {
+  await check('YouTube URLs accept supported hosts and reject lookalikes, credentials, invalid IDs, and non-HTTP schemes', async () => {
+    const h = await harness(), parse = h.window.BassGenerator.parseVideoId, id = 'ctAMLdnQUfI';
+    assert.equal(parse(''), '');
+    for (const url of [`https://youtu.be/${id}?si=test`, `https://www.youtube.com/watch?v=${id}&t=30`,
+      `https://music.youtube.com/watch?v=${id}`, `https://m.youtube.com/shorts/${id}`,
+      `https://youtube.com/live/${id}`, `https://www.youtube-nocookie.com/embed/${id}`]) assert.equal(parse(url), id, url);
+    for (const url of [`https://youtube.com.evil.invalid/watch?v=${id}`, `https://evil.invalid/youtube.com/watch?v=${id}`,
+      `https://youtube.com@evil.invalid/watch?v=${id}`, `https://user:pass@youtube.com/watch?v=${id}`,
+      `javascript:alert(1)`, `ftp://youtube.com/watch?v=${id}`, `https://youtube.com/playlist?list=${id}`,
+      `https://youtu.be/short`, `https://www.youtube.com/watch?v=%22%3E%3Cscript%3E`]) assert.throws(() => parse(url), undefined, url);
+  });
+
+  await check('A YouTube link alone never creates an analysis job or replaces the current score', async () => {
+    const h = await harness(); h.el('generatorYoutube').value = 'https://youtu.be/ctAMLdnQUfI';
+    await h.trigger('generateTabBtn');
+    assert.equal(h.workers.length, 0); assert.equal(h.counts.decoded, 0); assert.equal(h.loads.length, 0);
+    assert.equal(h.el('generationStatus').dataset.state, 'error');
+    assert.match(h.el('generationStatus').textContent, /음원 파일/);
+  });
+
+  await check('Selecting another file cannot rebuild the old analysis under the new title', async () => {
+    const h = await harness(), original = audioFile(); await generate(h, original);
+    const loadedTitle = h.window.BassPractice.getScore().title, loadCount = h.loads.length;
+    await h.choose(audioFile('다른 곡.wav'));
+    assert.equal(h.el('rebuildScoreBtn').disabled, true);
+    await h.trigger('rebuildScoreBtn');
+    assert.equal(h.compositions.length, 0); assert.equal(h.loads.length, loadCount);
+    assert.equal(h.window.BassPractice.getScore().title, loadedTitle);
+    assert.equal(h.window.BassPractice.getAudioFile(), original);
+    assert.match(h.el('generationStatus').textContent, /새로 선택한 음원|먼저 분석/);
+  });
+
+  await check('Project import locks competing actions until read/load finish and autosaves the imported project', async () => {
+    const h = await harness(), read = deferred(), load = deferred(), data = project();
+    await h.choose(audioFile()); h.holdNextLoad(load.promise);
+    const importing = h.import(jsonFile(data, read.promise));
+    assert.equal(h.el('generateTabBtn').disabled, true, 'Import did not disable competing actions before file.text completed');
+    await h.trigger('generateTabBtn'); await h.trigger('sampleSongBtn');
+    let competingRead = false;
+    await h.import({size: 10, text: () => { competingRead = true; return Promise.resolve(JSON.stringify(project('경쟁 프로젝트'))); }});
+    assert.equal(competingRead, false); assert.equal(h.workers.length, 0); assert.equal(h.loads.length, 0);
+    read.resolve(JSON.stringify(data));
+    await until(() => h.loads.length === 1, 'Imported score was not loaded');
+    assert.equal(h.el('generateTabBtn').disabled, true, 'Import unlocked before asynchronous player load finished');
+    await h.trigger('sampleSongBtn'); assert.equal(h.loads.length, 1);
+    load.resolve(); await importing;
+    assert.equal(h.window.BassPractice.getScore().title, data.score.title);
+    assert.equal(h.writes.at(-1)?.score.title, data.score.title, 'Successful import was not persisted');
+    assert.equal(h.el('generateTabBtn').disabled, false);
+    assert.equal(h.el('generationResult').hidden, false);
+  });
+
+  await check('Editing and rebuilding an imported score retain reattached audio, source and sync; only the selected level is edited', async () => {
+    const h = await harness(); await h.import(jsonFile(project()));
+    h.el('rememberAudio').checked=true;
+    const reattached = audioFile('다시 연결한 원곡.wav'); h.reconnect(reattached, 'local', .25);
+    await h.trigger('localAudioInput', 'change'); await flush();
+    assert.equal(h.writes.at(-1).audioFile, reattached, 'Reconnected audio was not persisted');
+    h.el('editorLevel').value = 'advanced'; await h.trigger('editorLevel', 'change');
+    assert.equal(h.el('editorNotes').rows.length, 1, 'Editor did not render the selected measure');
+    h.el('editorNotes').rows[0].querySelector('[data-edit-fret]').value = '3';
+    await h.trigger('saveMeasureBtn');
+    assert.equal(h.window.BassPractice.getScore().measures[0].notes.advanced[0].midi, 31);
+    assert.equal(h.window.BassPractice.getScore().measures[0].notes.beginner[0].midi, 28);
+    assert.equal(h.window.BassPractice.getAudioFile(), reattached);
+    assert.equal(h.window.BassPractice.getState().source, 'local');
+    assert.equal(h.window.BassPractice.getState().offset, .25);
+    assert.equal(h.writes.at(-1).audioFile, reattached);
+    h.el('generatorBpm').value = '144'; await h.trigger('rebuildScoreBtn');
+    assert.equal(h.compositions.length, 1); assert.equal(h.window.BassPractice.getScore().bpm, 144);
+    assert.equal(h.window.BassPractice.getAudioFile(), reattached);
+    assert.equal(h.window.BassPractice.getState().source, 'local');
+    assert.equal(h.window.BassPractice.getState().offset, .25);
+    assert.equal(h.writes.at(-1).audioFile, reattached);
+  });
+
+  await check('Cancellation terminates the worker and ignores delayed progress/results even during the next generation', async () => {
+    const h = await harness(); await h.choose(audioFile('취소한 곡.wav'));
+    const cancelled = h.trigger('generateTabBtn');
+    await until(() => h.workers[0]?.message, 'First worker was not started');
+    const old = h.workers[0]; await h.trigger('cancelGenerationBtn'); await cancelled;
+    assert.equal(old.terminated, true); assert.equal(h.loads.length, 0);
+    assert.equal(h.el('generateTabBtn').disabled, false); assert.match(h.el('generationStatus').textContent, /취소/);
+    const nextFile = audioFile('계속할 곡.wav'); await h.choose(nextFile);
+    const next = h.trigger('generateTabBtn');
+    await until(() => h.workers[1]?.message, 'Cancellation prevented a new job from starting');
+    old.deliver({id: old.message.id, type: 'progress', progress: 1, stage: 'STALE'});
+    old.complete('취소된 결과'); await flush();
+    assert.equal(h.loads.length, 0); assert.notEqual(h.el('generationProgressText').textContent, 'STALE');
+    assert.equal(h.el('generateTabBtn').disabled, true, 'Old completion unlocked the new job');
+    h.workers[1].complete(); await next;
+    old.complete('늦은 결과'); await flush();
+    assert.equal(h.window.BassPractice.getScore().title, '계속할 곡');
+    assert.equal(h.window.BassPractice.getAudioFile(), nextFile);
+    assert.equal(h.loads.length, 1); assert.equal(h.el('generationStatus').dataset.state, 'success');
+  });
+
+  await check('Oversized duration is rejected from metadata before PCM decode or analysis', async () => {
+    const h = await harness(); await h.choose(audioFile('한 시간.mp3', 3600));
+    await h.trigger('generateTabBtn');
+    assert.equal(h.counts.metadata, 1); assert.equal(h.counts.decoded, 0);
+    assert.equal(h.workers.length, 0); assert.equal(h.loads.length, 0);
+    assert.equal(h.el('generationStatus').dataset.state, 'error');
+    assert.match(h.el('generationStatus').textContent, /8분/);
+    assert.equal(h.objectURLs.size, 0, 'Metadata object URL was not released');
+  });
+
+  await check('Fresh generations create separate saved projects and picker switching restores the selected score and optional audio',async()=>{
+    const h=await harness(),first=audioFile('첫 번째.wav'),second=audioFile('두 번째.wav');
+    await generate(h,first);const firstId=h.el('savedTabSelect').value;
+    await generate(h,second);const secondId=h.el('savedTabSelect').value;
+    assert.notEqual(firstId,secondId);assert.equal(h.storage.size,2);
+    h.el('savedTabSelect').value=firstId;await h.trigger('savedTabSelect','change');
+    assert.equal(h.window.BassPractice.getScore().title,'첫 번째');assert.equal(h.window.BassPractice.getAudioFile(),first);assert.equal(h.el('rememberAudio').checked,true);
+    await h.trigger('saveTabBtn');assert.equal(h.storage.size,2,'Overwriting active project accidentally created another entry');
+    await h.trigger('saveTabCopyBtn');assert.equal(h.storage.size,3,'Copy did not receive its own identity');
+  });
+  await check('Demo retains chosen strings/style/hand span and transmits them to the analysis worker',async()=>{
+    const h=await harness();h.el('generatorStrings').value='6';h.el('generatorPlayStyle').value='slap';h.el('generatorHandSpan').value='standard';
+    await h.trigger('demoAudioBtn');await until(()=>h.workers[0]?.message,'Demo did not reach the worker');
+    assert.equal(h.workers[0].message.options.stringCount,6);assert.equal(h.workers[0].message.options.playStyle,'slap');assert.equal(h.workers[0].message.options.handSpan,'standard');
+    h.workers[0].complete();await until(()=>!h.el('generateTabBtn').disabled,'Demo did not finish');
+  });
+  await check('Manual fingers and connecting techniques remain editable, and open-to-fretted changes get coherent automatic fingering',async()=>{
+    const h=await harness();await h.import(jsonFile(project()));
+    h.el('editorLevel').value='advanced';await h.trigger('editorLevel','change');
+    let row=h.el('editorNotes').rows[0];row.querySelector('[data-edit-fret]').value='2';row.querySelector('[data-edit-finger]').value='0';
+    await h.trigger('saveMeasureBtn');assert.equal(h.window.BassPractice.getScore().measures[0].notes.advanced[0].fret,2);
+    row=h.el('editorNotes').rows[0];row.querySelector('[data-edit-finger]').value='4';row.querySelector('[data-edit-technique]').value='slide';
+    await h.trigger('saveMeasureBtn');const note=h.window.BassPractice.getScore().measures[0].notes.advanced[0];
+    assert.equal(note.leftFinger,4);assert.equal(note.technique,'slide');assert.equal(note.techniqueSource,'manual');
+    assert.equal(h.window.BassPractice.getScore().measures[0].notes.beginner[0].midi,28);
+  });
+  await check('Cached rebuilding rejects newly requested pitch ranges and soft hide/undo preserves stored data',async()=>{
+    const h=await harness();await generate(h,audioFile());const id=h.el('savedTabSelect').value;
+    h.el('generatorStrings').value='5';await h.trigger('rebuildScoreBtn');assert.equal(h.compositions.length,0);assert.match(h.el('generationStatus').textContent,/다시 분석/);
+    await h.trigger('deleteSavedTabBtn');assert.equal(h.storage.size,1);assert(h.libraryMeta.get(id).trashedAt);assert.equal(h.el('undoDeleteTabBtn').hidden,false);
+    await h.trigger('undoDeleteTabBtn');assert.equal(h.libraryMeta.get(id).trashedAt,null);assert.equal(h.storage.size,1);assert.equal(h.el('undoDeleteTabBtn').hidden,true);
+  });
+  await check('Playback settings are included in each project and supplied to the player when switching',async()=>{
+    const h=await harness();await generate(h,audioFile());h.reconnect(h.window.BassPractice.getAudioFile(),'local',.35);
+    const id=h.el('savedTabSelect').value;await h.trigger('sampleSongBtn');assert.equal(h.storage.get(id).playback.offsets.local,.35);h.el('savedTabSelect').value=id;await h.trigger('savedTabSelect','change');
+    assert.equal(h.loads.at(-1).options.playback.offsets.local,.35);assert.equal(h.window.BassPractice.getState().offset,.35);
+  });
+
+  console.log(JSON.stringify({passed: checks.length, checks}, null, 2));
+})().catch(error => { console.error(error); process.exitCode = 1; });

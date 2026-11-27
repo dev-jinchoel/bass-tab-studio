@@ -1,0 +1,50 @@
+# GitHub Pages 공개 배포
+
+이 프로젝트는 HTML/CSS/JavaScript 정적 사이트입니다. 음원 분석은 방문자의
+브라우저에서 실행되며, 서버 API 키나 별도 분석 서버가 필요하지 않습니다.
+
+## 배포 구성
+
+- `.github/workflows/pages.yml`: `main`에 변경 사항을 올리면 검증 후 배포합니다.
+- `dist/`: GitHub Pages가 제공할 실제 사이트입니다.
+- `tools/check-*.cjs`: 분석, 악보, 저장, 재생 검증입니다.
+- `dist/.nojekyll`: 정적 파일을 그대로 제공합니다.
+
+저장소의 **Settings → Pages → Build and deployment → Source**에서
+**GitHub Actions**를 선택합니다. 이후 Actions의 배포가 성공하면 그 실행에
+표시되는 Pages URL을 사용합니다. 공개 저장소와 Pages의 HTTPS 주소를
+사용하면 방문자가 ChatGPT나 GitHub에 로그인하지 않아도 사이트를 이용할 수
+있습니다. 저장소 이름이나 사용자 이름을 바꾸면 배포 주소도 확인해야 합니다.
+
+## 악보 저장의 범위
+
+각 방문자의 악보는 해당 브라우저의 IndexedDB에 저장됩니다. GitHub 저장소에
+음원이나 개인 악보를 업로드하지 않습니다. 같은 기기와 브라우저에서 다시
+열면 저장한 악보 목록을 사용할 수 있습니다. 계정 기반 동기화나 공동 악보
+게시판은 포함되어 있지 않습니다.
+
+다른 브라우저, 기기 또는 다른 도메인으로 이동할 때는 **악보 모음 백업**을
+내보낸 뒤 새 사이트에서 **백업 불러오기**를 사용하세요. 원곡 음원 파일은
+백업에 포함하지 않으므로 별도로 보관해야 합니다. 브라우저 데이터를 지우거나
+저장 공간이 부족해지면 로컬 악보가 삭제될 수 있으므로 백업을 권장합니다.
+
+## 공개할 파일
+
+배포 파일에는 방문자가 선택한 음원, 브라우저 저장 데이터, 비밀 키가 없습니다.
+다른 호스팅 환경의 `.openai/` 설정과 Git 이력은 GitHub용 배포 사본에
+포함하지 않습니다. 원곡 녹음 파일도 포함하지 않습니다.
+
+## 정확도와 연주 안내
+
+자동 분석은 낮은 음역의 주기성과 음의 시작/끝을 추정합니다. 합주 음원에서
+베이스 악기만 분리하는 모델은 아닙니다. 표시되는 손가락과 슬랩/팝은 사용자가
+선택한 연주 방식에 따른 추천 편곡이며, 원곡의 연주법 판정이 아닙니다.
+
+4현 E–A–D–G, 5현 B–E–A–D–G, 6현 B–E–A–D–G–C 표준 튜닝을 지원합니다.
+결과를 원음과 비교해 음정, 박자, 운지와 기법을 확인하세요.
+
+## 참고 문서
+
+- [GitHub Pages 소개](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+- [GitHub Pages Actions 배포](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+- [브라우저 저장 공간과 데이터 유지](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
