@@ -1,6 +1,6 @@
 'use strict';
-importScripts('./bass-instruments.js?v=20261127-public');
-importScripts('./audio-analysis.js?v=20261127-public');
+importScripts('./bass-instruments.js?v=20261129-youtube');
+importScripts('./audio-analysis.js?v=20261129-youtube');
 self.onmessage=function(event){
   const data=event.data||{},id=data.id;
   if(data.type!=='analyze')return;

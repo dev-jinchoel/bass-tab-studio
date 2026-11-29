@@ -30,6 +30,9 @@ jobs:
           node tools/check-multistring-player.cjs
           node tools/check-generator-controller.cjs
           node tools/check-tab-library.cjs
+          node tools/check-tab-audio-capture.cjs
+          node tools/check-youtube-source.cjs
+          node tools/check-youtube-clip-playback.cjs
           node tools/check-public-site.cjs
 
   deploy:

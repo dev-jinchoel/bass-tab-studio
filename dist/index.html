@@ -7,16 +7,18 @@
   <meta name="description" content="4현·5현·6현 베이스를 위한 음원 분석과 타브 제작. 저장한 악보, 추천 운지, 마디별 연습과 전체 악보를 한곳에서.">
   <title>베이스 연습실 · 내 곡으로 타브 만들기</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c5f06b'/%3E%3Cpath d='M19 17v30m9-30v30m9-30v30m9-30v30M15 25h36M15 39h36' stroke='%2315191c' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=20261127-public">
-  <link rel="stylesheet" href="./generator.css?v=20261127-public">
-  <link rel="stylesheet" href="./studio.css?v=20261127-public">
-  <script src="./bass-instruments.js?v=20261127-public" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261129-youtube">
+  <link rel="stylesheet" href="./generator.css?v=20261129-youtube">
+  <link rel="stylesheet" href="./studio.css?v=20261129-youtube">
+  <script src="./bass-instruments.js?v=20261129-youtube" defer></script>
   <script src="./score-data.js" defer></script>
-  <script src="./full-score.js?v=20261127-public" defer></script>
-  <script src="./app.js?v=20261127-public" defer></script>
-  <script src="./audio-analysis.js?v=20261127-public" defer></script>
-  <script src="./tab-library.js?v=20261127-public" defer></script>
-  <script src="./generator.js?v=20261127-public" defer></script>
+  <script src="./full-score.js?v=20261129-youtube" defer></script>
+  <script src="./app.js?v=20261129-youtube" defer></script>
+  <script src="./audio-analysis.js?v=20261129-youtube" defer></script>
+  <script src="./tab-library.js?v=20261129-youtube" defer></script>
+  <script src="./tab-audio-capture.js?v=20261129-youtube" defer></script>
+  <script src="./youtube-source.js?v=20261129-youtube" defer></script>
+  <script src="./generator.js?v=20261129-youtube" defer></script>
 </head>
 <body>
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -66,10 +68,15 @@
         <details class="library-backup"><summary>다른 기기로 옮기기 · 백업</summary><p>브라우저 데이터를 지우기 전에 백업해 주세요. 백업에는 악보와 설정이 담기며, 원곡 파일은 따로 보관해야 해요.</p><div class="library-backup-actions"><button id="exportLibraryBtn" class="button button-quiet" type="button">악보 모음 백업</button><label class="button button-quiet project-import" for="importLibraryInput">백업 불러오기<input id="importLibraryInput" type="file" accept="application/json,.json"></label></div></details>
       </section>
       <section id="songBuilder" class="song-builder" aria-labelledby="builderTitle">
-        <header class="builder-heading"><div><p class="eyebrow">FROM YOUR AUDIO TO BASS TAB</p><h2 id="builderTitle">내 곡으로 타브 만들기</h2><p>음원을 분석하고, 내 난이도로 연습하세요.</p></div><span class="builder-badge">자동 분석 초안</span></header>
+        <header class="builder-heading"><div><p class="eyebrow">FROM YOUR AUDIO TO BASS TAB</p><h2 id="builderTitle">내 곡으로 타브 만들기</h2><p>유튜브 링크나 음원 파일로, 내 난이도의 타브를 만드세요.</p></div><span class="builder-badge">자동 분석 초안</span></header>
+        <div class="source-choice" role="group" aria-label="타브를 만들 소리 선택">
+          <button id="youtubeSourceBtn" class="source-choice-button" type="button" aria-pressed="true">유튜브 링크로 만들기<span>파일 없이 · PC Chrome·Edge</span></button>
+          <button id="fileSourceBtn" class="source-choice-button" type="button" aria-pressed="false">음원 파일로 만들기<span>MP3·WAV 등 · 기기에서 분석</span></button>
+        </div>
         <div class="builder-inputs">
-          <div id="audioDropZone" class="audio-drop-zone"><span class="drop-icon" aria-hidden="true">♫</span><label for="generatorAudioInput">분석할 음원 파일<span>MP3 · WAV · M4A · OGG · FLAC</span></label><input id="generatorAudioInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"><p id="generatorFileInfo">파일을 선택하거나 이곳에 놓아주세요. 최대 80 MB · 8분</p></div>
-          <div class="builder-fields"><label for="generatorTitle">곡 이름<input id="generatorTitle" type="text" maxlength="80" placeholder="파일 이름으로 자동 입력돼요"></label><label for="generatorYoutube">유튜브 링크 <span class="optional">함께 재생할 영상 · 선택</span><input id="generatorYoutube" type="url" maxlength="600" placeholder="https://youtu.be/…" autocomplete="off" inputmode="url" aria-describedby="youtubeInputHelp"></label><p id="youtubeInputHelp" class="builder-help">유튜브 링크는 원곡 재생에 연결해요. 자동 타브 생성에는 분석할 음원 파일도 필요합니다.</p></div>
+          <div id="youtubeSourceIntro" class="youtube-source-intro"><span class="drop-icon" aria-hidden="true">♫</span><h3>링크를 넣고, 소리를 들려주세요.</h3><p>사이트 안에서 영상을 확인한 뒤<br><strong>이 탭의 소리 공유</strong>를 허용하면 돼요.</p><p class="builder-help">분석할 구간을 실제로 재생해요.<br>한 번에 최대 8분 · 전체 곡 또는 원하는 구간</p></div>
+          <div id="audioDropZone" class="audio-drop-zone" hidden><span class="drop-icon" aria-hidden="true">♫</span><label for="generatorAudioInput">분석할 음원 파일<span>MP3 · WAV · M4A · OGG · FLAC</span></label><input id="generatorAudioInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"><p id="generatorFileInfo">파일을 선택하거나 이곳에 놓아주세요. 최대 80 MB · 8분</p></div>
+          <div class="builder-fields"><label for="generatorTitle">곡 이름<input id="generatorTitle" type="text" maxlength="80" placeholder="비우면 영상 제목이나 파일 이름으로 입력돼요"></label><label for="generatorYoutube">유튜브 링크 <span id="youtubeInputLabel" class="optional">분석할 영상 주소</span><input id="generatorYoutube" type="url" maxlength="600" placeholder="https://youtu.be/…" autocomplete="off" inputmode="url" aria-describedby="youtubeInputHelp"></label><p id="youtubeInputHelp" class="builder-help">파일 없이 만들 수 있어요. 영상 준비 후 「베이스 연습실」 탭의 오디오 공유를 켜 주세요. 곡 길이만큼 재생 시간이 필요해요.</p></div>
         </div>
         <div class="instrument-setup">
           <label for="generatorStrings">사용하는 베이스<select id="generatorStrings"><option value="4">4현 · E–A–D–G</option><option value="5">5현 · B–E–A–D–G</option><option value="6">6현 · B–E–A–D–G–C</option></select></label>
@@ -78,10 +85,25 @@
         </div>
         <p class="instrument-help">초급은 긴 음과 적은 손 이동을 우선해요. 슬랩을 선택하면 초급은 엄지 타격 중심으로 단순화합니다. 연주 방식과 손가락 표시는 추천 편곡이며 원곡의 기법을 자동 판별한 결과는 아니에요.</p>
         <details class="builder-options"><summary>박자와 분석 설정</summary><div class="builder-options-grid"><label for="generatorBpm">BPM <span>4분음표 기준 · 비우면 추정</span><input id="generatorBpm" type="number" min="40" max="240" step="0.1" placeholder="자동 추정"></label><label for="generatorMeter">박자<select id="generatorMeter"><option value="4/4">4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option><option value="2/4">2/4</option><option value="5/4">5/4</option><option value="7/8">7/8</option></select></label><label for="generatorStart">첫 마디 시작 <span>초 · 비우면 추정</span><input id="generatorStart" type="number" min="0" max="479" step="0.01" placeholder="자동 추정"></label><label for="generatorMode">음원 종류<select id="generatorMode"><option value="mixed">노래 전체 · 저음 추정</option><option value="bass">베이스 단독 음원</option></select></label></div><p class="builder-help">박자는 직접 선택해 주세요. 템포가 바뀌는 곡은 일정한 템포의 구간으로 나누어 분석하는 편이 좋아요.</p></details>
-        <div class="builder-actions"><button id="generateTabBtn" class="button button-play" type="button">3가지 난이도로 타브 만들기</button><button id="cancelGenerationBtn" class="button button-quiet" type="button" hidden>분석 취소</button><button id="demoAudioBtn" class="button button-quiet" type="button">16초 연습 음원으로 체험</button></div>
+        <div class="builder-actions"><button id="generateTabBtn" class="button button-play" type="button">유튜브 영상 준비</button><button id="cancelGenerationBtn" class="button button-quiet" type="button" hidden>분석 취소</button><button id="demoAudioBtn" class="button button-quiet" type="button">16초 연습 음원으로 체험</button></div>
+        <section id="youtubeCapturePanel" class="youtube-capture-panel" aria-labelledby="youtubeCaptureHeading" hidden>
+          <header class="youtube-capture-heading"><div><p class="eyebrow">YOUTUBE INPUT</p><h3 id="youtubeCaptureHeading">영상을 확인하고, 소리 연결하기</h3><p id="youtubeCaptureTitle">유튜브 곡 확인</p></div><span id="youtubeCaptureBadge" class="capture-badge">영상 연결 중</span></header>
+          <ol class="capture-instructions"><li>영상에서 곡을 확인하고 광고가 끝날 때까지 기다려요.</li><li>「이 탭 소리 연결」을 누르고 <strong>베이스 연습실 탭 + 탭 오디오 공유</strong>를 선택해요.</li><li>원하는 위치에서 듣기를 시작하고, 구간이 끝나면 타브를 만들어요.</li></ol>
+          <div class="youtube-capture-layout"><div id="youtubeCaptureStage" class="youtube-capture-stage"><div id="youtubeCapturePlayer"></div></div><div class="youtube-capture-controls">
+            <button id="youtubeCaptureConnect" class="button button-outline" type="button" disabled>이 탭 소리 연결</button>
+            <button id="youtubeCaptureRewind" class="button button-quiet" type="button" disabled>곡 처음으로</button>
+            <button id="youtubeCaptureStart" class="button button-play" type="button" disabled>현재 위치부터 듣기 시작</button>
+            <div class="capture-monitor"><div><span>받은 소리</span><strong id="youtubeCaptureTime">0:00 / 최대 8:00</strong></div><label for="youtubeCaptureLevel">소리 입력 <meter id="youtubeCaptureLevel" min="0" max="1" value="0" aria-label="공유한 탭 소리의 크기"></meter></label><p id="youtubeCaptureStartPosition">원하는 구간에서 시작할 수 있어요.</p></div>
+            <button id="youtubeCaptureFinish" class="button button-play" type="button" disabled>여기까지 타브 만들기</button>
+            <button id="youtubeCaptureCancel" class="button button-quiet" type="button">닫고 취소</button>
+          </div></div>
+          <p id="youtubeCaptureStatus" class="generation-status" role="status" aria-live="polite">영상 준비 중</p>
+          <p class="builder-help">듣는 동안은 영상 위치와 재생 속도를 바꾸지 말아 주세요. 영상이 끝나거나 8분이 되면 받은 소리로 분석해요. 화면 영상은 저장하지 않고, 소리만 이 기기에서 처리합니다.</p>
+          <a id="youtubeCaptureOriginal" class="text-link" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">원본 영상 페이지 확인</a>
+        </section>
         <div id="generationProgressWrap" class="generation-progress" hidden><progress id="generationProgress" max="100" value="0" aria-label="음원 분석 진행률"></progress><span id="generationProgressText">분석 준비 중</span></div>
         <p id="generationStatus" class="generation-status" role="status" aria-live="polite">베이스 단독 음원에서 더 잘 맞아요. 합주 음원은 다른 악기의 저음이 잡힐 수 있어요.</p>
-        <div class="builder-bottom"><label class="remember-project"><input id="rememberProject" type="checkbox" checked> 만든 악보를 목록에 자동 저장</label><label class="remember-project"><input id="rememberAudio" type="checkbox"> 원곡 파일도 함께 보관</label><p>음원은 이 기기에서 분석합니다.</p></div>
+        <div class="builder-bottom"><label class="remember-project"><input id="rememberProject" type="checkbox" checked> 만든 악보를 목록에 자동 저장</label><label class="remember-project"><input id="rememberAudio" type="checkbox"> 분석한 소리도 함께 보관</label><p>음원은 이 기기에서 분석합니다.</p></div>
         <div class="project-actions"><button id="resumeProjectBtn" class="button button-quiet" type="button" hidden>마지막 프로젝트 이어하기</button><button id="sampleSongBtn" class="button button-quiet" type="button">기존 예시곡 열기</button><label class="button button-quiet project-import" for="projectImportInput">저장한 프로젝트 열기<input id="projectImportInput" type="file" accept="application/json,.json"></label></div>
         <div id="generationResult" class="generation-result" hidden><div class="generation-result-heading"><div><h3>자동 초안이 준비됐어요</h3><p id="generationSummary"></p></div><button id="openGeneratedScoreBtn" class="button button-outline" type="button">악보로 이동</button></div><p id="generationQuality" class="builder-help"></p><div class="result-actions"><button id="rebuildScoreBtn" class="button button-quiet" type="button">현·운지·박자 설정 적용</button><button id="exportProjectBtn" class="button button-quiet" type="button">악보 프로젝트 저장</button></div><p class="builder-help">초급은 긴 음 위주, 중급은 8분음표 격자, 상급은 16분음표 격자로 구성해요. 연주 기법과 코드 이름은 자동 확정하지 않습니다. 설정을 다시 적용하면 직접 수정한 음은 분석 결과로 돌아갑니다. 수정본을 남기려면 먼저 복사본을 저장해 주세요.</p></div>
         <details id="noteEditor" class="note-editor" hidden><summary>감지된 음 수정하기</summary><div class="editor-selectors"><label for="editorLevel">난이도<select id="editorLevel"><option value="beginner">초급</option><option value="intermediate">중급</option><option value="advanced">상급</option></select></label><label for="editorBar">마디<select id="editorBar"></select></label><button id="listenEditorBarBtn" class="button button-quiet" type="button">이 마디로 이동</button></div><p class="builder-help">줄·프렛·쉼표·손가락·연주법을 고친 뒤 적용하세요. 선택한 난이도의 이 마디만 수정합니다.</p><div class="editor-table-scroll"><table class="editor-table"><thead><tr><th scope="col">위치</th><th scope="col">종류</th><th scope="col">줄</th><th scope="col">프렛</th><th scope="col">왼손</th><th scope="col">연주법</th><th scope="col">길이</th></tr></thead><tbody id="editorNotes"></tbody></table></div><div class="result-actions"><button id="saveMeasureBtn" class="button button-outline" type="button">이 마디 수정 적용</button><span id="editorStatus" role="status"></span></div></details>

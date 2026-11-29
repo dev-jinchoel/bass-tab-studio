@@ -8,8 +8,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {File} = require('node:buffer');
 const BassInstruments=require('../dist/bass-instruments.js');
+const RealAnalyzer=require('../dist/audio-analysis.js');
+const CaptureAudio=require('../dist/tab-audio-capture.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../dist/generator.js'), 'utf8');
+const workerSource=fs.readFileSync(path.join(__dirname,'../dist/audio-analysis-worker.js'),'utf8');
 const levelNames = ['beginner', 'intermediate', 'advanced'];
 const copy = value => JSON.parse(JSON.stringify(value));
 const deferred = () => {
@@ -55,6 +58,19 @@ function jsonFile(data, textPromise) {
   return {name: 'project.json', type: 'application/json', size: 4096,
     text: () => textPromise || Promise.resolve(JSON.stringify(data))};
 }
+function capturedAudio(stringCount=4,youtubeStart=125.75){
+  const sampleRate=22050,duration=4,samples=new Float32Array(sampleRate*duration);
+  const pitches=stringCount===6?[23,35,43,60]:stringCount===5?[23,28,35,43]:[28,33,38,43];
+  pitches.forEach((midi,index)=>{
+    const frequency=440*2**((midi-69)/12);
+    for(let i=Math.round((index+.05)*sampleRate);i<Math.round((index+.85)*sampleRate);i++){
+      const time=i/sampleRate-index-.05,envelope=Math.min(1,time/.01,(.8-time)/.03);
+      samples[i]=.4*envelope*(Math.sin(2*Math.PI*frequency*time)+.2*Math.sin(4*Math.PI*frequency*time));
+    }
+  });
+  return {samples,sampleRate,duration,youtubeStart,videoId:'ctAMLdnQUfI',title:'공유한 유튜브 곡',
+    file:new File([CaptureAudio.encodeWav(samples,sampleRate)],'captured.wav',{type:'audio/wav'}),pitches};
+}
 
 class Element {
   constructor(id = '') {
@@ -86,6 +102,8 @@ class Element {
     }
   }
   get innerHTML() { return this._html; }
+  setAttribute(name,value) { this.attributes ??= {}; this.attributes[name]=String(value); }
+  getAttribute(name) { return this.attributes?.[name] ?? null; }
   addEventListener(type, fn) {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);
@@ -102,10 +120,11 @@ class Element {
   }
 }
 
-async function harness() {
+async function harness({youtube=true,realAnalysis=false}={}) {
   const elements = new Map(), workers = [], loads = [], writes = [], compositions = [];
   const objectURLs = new Map(), revokedURLs = [], timers = new Map(), storage = new Map();
   const counts = {decoded: 0, metadata: 0, paused: 0};
+  const youtubeInput={callbacks:null,opened:[],cancels:0,locks:[],locked:false};
   const el = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
   el('generatorMeter').value = '4/4'; el('generatorMode').value = 'mixed';
   el('editorLevel').value = 'beginner'; el('rememberProject').checked = true;el('rememberAudio').checked=true;
@@ -152,6 +171,13 @@ async function harness() {
     complete(title = this.message.options.title) {
       this.deliver({id: this.message.id, type: 'result', score: score(title), analysis: analysis()});
     }
+    completeReal(){
+      const owner=this;
+      const self={BassAnalyzer:RealAnalyzer,BassInstruments,postMessage:data=>owner.deliver(data)};
+      const context=vm.createContext({self,Float32Array,importScripts(){}});
+      vm.runInContext(workerSource,context,{filename:'audio-analysis-worker.js'});
+      self.onmessage({data:this.message});
+    }
   }
   const database = {
     createObjectStore() {},
@@ -178,6 +204,7 @@ async function harness() {
   const BassPractice = {
     getScore: () => currentScore, getState: () => ({...state}), getAudioFile: () => attachedFile,
     getPlaybackSettings:()=>({source:state.source,offsets:{local:state.offset,youtube:0},tempo:currentScore.bpm,level:state.level}),
+    setInputCaptureActive(value){youtubeInput.locked=Boolean(value);youtubeInput.locks.push(Boolean(value));},
     pause() { counts.paused++; }, seekBar(bar) { state.bar = bar; },
     async loadScore(input, options = {}) {
       loads.push({score: copy(input), options: {...options}});
@@ -195,6 +222,7 @@ async function harness() {
   };
   const BassAnalyzer = {compose(a, options) {
     compositions.push({analysis: copy(a), options: copy(options)});
+    if(realAnalysis)return RealAnalyzer.compose(a,options);
     const next = score(options.title, options.bpm || a.bpm);
     next.videoId = options.videoId || ''; next.firstDownbeat = options.firstDownbeat ?? a.firstDownbeat;
     return next;
@@ -214,8 +242,13 @@ async function harness() {
     async restore(id){libraryMeta.get(id).trashedAt=null;},
     async exportAll(){return {format:'bass-tab-library',version:1,projects:[...storage.values()].map(({id,audioFile,...data})=>data)};}
   };
-  const window = {BASS_SCORE: score('既存の例'), BassPractice, BassAnalyzer, BassTabLibrary, BassInstruments, Worker,
+  const windowEvents=new Map();
+  const window = {addEventListener(type,fn){if(!windowEvents.has(type))windowEvents.set(type,[]);windowEvents.get(type).push(fn);},dispatchEvent(event){for(const fn of windowEvents.get(event.type)||[])fn(event);},BASS_SCORE: score('既存の例'), BassPractice, BassAnalyzer, BassTabLibrary, BassInstruments, Worker,
     OfflineAudioContext, Audio, indexedDB};
+  if(youtube)window.BassYouTubeSource={create(callbacks){
+    youtubeInput.callbacks=callbacks;
+    return {async open(options){youtubeInput.opened.push(copy(options));callbacks.onStatus('영상과 탭 소리 연결 준비 중');},cancel(){youtubeInput.cancels++;}};
+  }};
   const context = vm.createContext({window, Worker, Audio, indexedDB,
     document: {getElementById: el, baseURI: 'https://test.invalid/', createElement: tag => tag === 'audio' ? new Audio() : new Element()},
     URL: TestURL, Blob, File, console, queueMicrotask,
@@ -224,7 +257,7 @@ async function harness() {
   });
   vm.runInContext(source, context, {filename: 'generator.js'});
   await flush();
-  return {el, window, workers, loads, writes, compositions, counts, revokedURLs, objectURLs, storage, libraryMeta,
+  return {el, window, workers, loads, writes, compositions, counts, revokedURLs, objectURLs, storage, libraryMeta,youtube:youtubeInput,
     trigger: (id, type = 'click', detail) => el(id).dispatch(type, detail),
     async choose(file) { el('generatorAudioInput').files = [file]; await el('generatorAudioInput').dispatch('change'); },
     async import(file) { el('projectImportInput').files = [file]; await el('projectImportInput').dispatch('change'); },
@@ -258,12 +291,91 @@ async function check(name, fn) { await fn(); checks.push(name); }
       `https://youtu.be/short`, `https://www.youtube.com/watch?v=%22%3E%3Cscript%3E`]) assert.throws(() => parse(url), undefined, url);
   });
 
-  await check('A YouTube link alone never creates an analysis job or replaces the current score', async () => {
+  await check('A YouTube link alone prepares tab input without requiring a file or prematurely replacing the score', async () => {
     const h = await harness(); h.el('generatorYoutube').value = 'https://youtu.be/ctAMLdnQUfI';
     await h.trigger('generateTabBtn');
     assert.equal(h.workers.length, 0); assert.equal(h.counts.decoded, 0); assert.equal(h.loads.length, 0);
-    assert.equal(h.el('generationStatus').dataset.state, 'error');
-    assert.match(h.el('generationStatus').textContent, /음원 파일/);
+    assert.equal(h.youtube.opened.length,1);assert.equal(h.youtube.opened[0].videoId,'ctAMLdnQUfI');assert.equal(h.youtube.locked,true);
+    assert.equal(h.el('generateTabBtn').disabled,true);assert.equal(h.window.BassPractice.getScore().title,'既存の例');
+    h.youtube.callbacks.onTitle('영상에서 확인한 제목');assert.equal(h.el('generatorTitle').value,'영상에서 확인한 제목');
+    h.youtube.callbacks.onCancel();assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);assert.equal(h.loads.length,0);
+    const missing=await harness({youtube:false});missing.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';await missing.trigger('generateTabBtn');
+    assert.equal(missing.el('generationStatus').dataset.state,'error');assert.match(missing.el('generationStatus').textContent,/새로고침|음원 파일/);
+  });
+
+  await check('YouTube PCM runs through the real worker into three difficulty levels, 4/5/6 strings, local playback and saved projects',async()=>{
+    for(const count of [4,5,6]){
+      const h=await harness({realAnalysis:true}),captured=capturedAudio(count);
+      h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';h.el('generatorStrings').value=count;
+      h.el('generatorBpm').value=120;h.el('generatorStart').value=0;h.el('generatorMode').value='bass';
+      if(count===6)h.el('generatorPlayStyle').value='slap';
+      await h.trigger('generateTabBtn');h.youtube.callbacks.onTitle(`${count}현 유튜브 입력`);
+      const pending=h.youtube.callbacks.onResult(captured);
+      await until(()=>h.workers[0]?.message,'Captured PCM was not sent to the actual worker boundary');
+      assert.equal(h.workers[0].message.samples,captured.samples);assert.equal(h.workers[0].message.options.stringCount,count);
+      assert.equal(h.counts.decoded,0,'Captured PCM should not need a file decode');assert.equal(h.counts.metadata,0);
+      h.workers[0].completeReal();await pending;
+      assert.equal(h.el('generationStatus').dataset.state,'success',h.el('generationStatus').textContent);
+      const output=h.window.BassPractice.getScore();assert.equal(output.tuning.length,count);assert.equal(output.title,`${count}현 유튜브 입력`);
+      assert.equal(output.videoId,captured.videoId);assert.equal(output.youtubeStart,captured.youtubeStart);assert.equal(output.sourceCapture.kind,'youtube-tab');
+      for(const level of levelNames)assert.ok(output.measures.some(m=>m.notes[level].some(n=>n.type==='note')),`${count}-string ${level} should contain real notes`);
+      const detected=new Set(output.measures.flatMap(m=>m.notes.advanced.filter(n=>n.type==='note').map(n=>n.midi)));
+      for(const midi of captured.pitches)assert.ok(detected.has(midi),`captured MIDI ${midi} missing on ${count} strings`);
+      assert.equal(h.window.BassPractice.getState().source,'local');assert.equal(h.window.BassPractice.getAudioFile().type,'audio/wav');
+      assert.equal(h.window.BassPractice.getAudioFile().name,`${count}현 유튜브 입력.wav`);
+      assert.equal(h.window.BassPractice.getAudioFile().size,captured.file.size);assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);
+      assert.equal(h.storage.size,1);assert.equal(h.writes.at(-1).score.youtubeStart,125.75);assert.equal(h.writes.at(-1).settings.youtubeStart,125.75);
+      assert.equal(h.writes.at(-1).audioFile,h.window.BassPractice.getAudioFile());
+    }
+  });
+
+  await check('YouTube mode ignores an older selected file and keeps an explicitly entered title',async()=>{
+    const h=await harness({realAnalysis:true});await h.choose(audioFile('이전에 선택한 파일.wav'));
+    await h.trigger('youtubeSourceBtn');assert.equal(h.el('generatorTitle').value,'','An old automatic filename must not override the new video title');
+    h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';h.el('generatorTitle').value='직접 정한 곡 제목';
+    await h.trigger('generateTabBtn');h.youtube.callbacks.onTitle('유튜브의 원래 제목');
+    assert.equal(h.youtube.opened.length,1);assert.equal(h.counts.decoded,0);assert.equal(h.counts.metadata,0);assert.equal(h.workers.length,0);
+    assert.equal(h.el('generatorTitle').value,'직접 정한 곡 제목');
+    const pending=h.youtube.callbacks.onResult(capturedAudio(4));await until(()=>h.workers[0]?.message,'New captured audio did not reach the worker');
+    assert.equal(h.workers[0].message.options.title,'직접 정한 곡 제목');h.workers[0].completeReal();await pending;
+    assert.equal(h.window.BassPractice.getScore().title,'직접 정한 곡 제목');assert.equal(h.window.BassPractice.getAudioFile().name,'직접 정한 곡 제목.wav');
+    assert.equal(h.counts.decoded,0);assert.equal(h.counts.metadata,0);
+  });
+
+  await check('YouTube cancellation, permission errors and analysis cancellation release playback locks while preserving the previous score',async()=>{
+    const h=await harness({realAnalysis:true});h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';
+    await h.trigger('generateTabBtn');h.youtube.callbacks.onCancel();
+    await h.youtube.callbacks.onResult(capturedAudio());assert.equal(h.workers.length,0);assert.equal(h.loads.length,0);assert.equal(h.youtube.locked,false);
+    await h.trigger('generateTabBtn');h.window.dispatchEvent({type:'pagehide'});assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);assert.equal(h.loads.length,0);
+    await h.trigger('generateTabBtn');h.youtube.callbacks.onError(new Error('탭 오디오 공유를 켜 주세요.'));
+    assert.equal(h.el('generateTabBtn').disabled,false);assert.equal(h.youtube.locked,false);assert.equal(h.loads.length,0);assert.match(h.el('generationStatus').textContent,/탭 오디오 공유/);
+    await h.trigger('generateTabBtn');const pending=h.youtube.callbacks.onResult(capturedAudio());
+    await until(()=>h.workers[0]?.message,'YouTube analysis did not start');const worker=h.workers[0];
+    await h.trigger('cancelGenerationBtn');await pending;worker.completeReal();await flush();
+    assert.equal(worker.terminated,true);assert.equal(h.loads.length,0);assert.equal(h.window.BassPractice.getScore().title,'既存の例');
+    assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);assert.match(h.el('generationStatus').textContent,/취소/);
+    await h.trigger('generateTabBtn');const silent=capturedAudio();silent.samples.fill(0);
+    const failed=h.youtube.callbacks.onResult(silent);await until(()=>h.workers[1]?.message,'Silent capture did not reach analysis');h.workers[1].completeReal();await failed;
+    assert.equal(h.el('generationStatus').dataset.state,'error');assert.equal(h.loads.length,0);assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);
+  });
+
+  await check('Captured source position survives rebuilding, JSON backup/import and saved-project switching',async()=>{
+    const h=await harness({realAnalysis:true}),captured=capturedAudio(6,321.25);
+    h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';h.el('generatorStrings').value=6;h.el('generatorMode').value='bass';h.el('generatorBpm').value=120;
+    await h.trigger('generateTabBtn');const pending=h.youtube.callbacks.onResult(captured);await until(()=>h.workers[0]?.message,'Capture analysis did not start');h.workers[0].completeReal();await pending;
+    const savedId=h.el('savedTabSelect').value,capturedFile=h.window.BassPractice.getAudioFile();
+    h.el('generatorBpm').value=132;await h.trigger('rebuildScoreBtn');
+    assert.equal(h.compositions.length,1);assert.equal(h.window.BassPractice.getScore().youtubeStart,321.25);assert.equal(h.window.BassPractice.getScore().bpm,132);
+    assert.equal(h.window.BassPractice.getAudioFile(),capturedFile);assert.equal(h.storage.get(savedId).score.youtubeStart,321.25);
+    await h.trigger('exportProjectBtn');const backupBlob=[...h.objectURLs.values()].find(value=>value instanceof Blob&&value.type==='application/json');
+    assert.ok(backupBlob,'Project export did not create a JSON artifact');const backup=JSON.parse(await backupBlob.text());
+    assert.equal(backup.score.youtubeStart,321.25);assert.equal(backup.audioFile,undefined);
+    await h.trigger('sampleSongBtn');h.el('savedTabSelect').value=savedId;await h.trigger('savedTabSelect','change');
+    assert.equal(h.window.BassPractice.getScore().youtubeStart,321.25);assert.equal(h.window.BassPractice.getAudioFile(),capturedFile);
+    const fresh=await harness({realAnalysis:true});await fresh.import(jsonFile(backup));
+    assert.equal(fresh.window.BassPractice.getScore().youtubeStart,321.25);assert.equal(fresh.window.BassPractice.getScore().tuning.length,6);
+    assert.equal(fresh.window.BassPractice.getAudioFile(),null);assert.equal(fresh.writes.at(-1).score.youtubeStart,321.25);
+    fresh.el('generatorBpm').value=144;await fresh.trigger('rebuildScoreBtn');assert.equal(fresh.window.BassPractice.getScore().youtubeStart,321.25);
   });
 
   await check('Selecting another file cannot rebuild the old analysis under the new title', async () => {

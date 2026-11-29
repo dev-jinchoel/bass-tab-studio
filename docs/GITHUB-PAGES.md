@@ -48,3 +48,19 @@
 - [GitHub Pages 소개](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
 - [GitHub Pages Actions 배포](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 - [브라우저 저장 공간과 데이터 유지](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
+
+
+## 유튜브 링크 입력
+
+공개 사이트의 유튜브 입력은 PC Chrome·Edge에서 사용자가 공유한 현재 탭의 소리를
+받는 방식입니다. 별도 서버 키나 비밀 토큰을 배포하지 않습니다. 링크만으로 서버가
+음원을 내려받는 기능은 없으며, 공유 승인과 실제 재생 시간이 필요합니다.
+
+`tab-audio-capture.js`와 `tab-audio-worklet.js`가 오디오 트랙에서 PCM/WAV를 만들고,
+`youtube-source.js`가 원본 영상 표시·공유·녹음 상태를 관리합니다. `generator.js`가 기존
+분석 Worker로 전달합니다. 분석 결과의 `youtubeStart`는 영상의 구간 시작 초를 나타냅니다.
+자동 저장과 JSON 내보내기에도 보존하며, 기존 `firstDownbeat`는 받은 소리 내부 시간입니다.
+
+서버 배포 없이 사용할 수 있지만 브라우저별 탭 오디오 지원 여부와 영상의 임베드 허용에
+따라 이용 가능 범위가 달라집니다. 테스트에 포함된 가짜 미디어 객체로 외부 YouTube
+연결이나 브라우저의 실제 공유 허가 성공을 검증했다고 주장하지 마세요.
