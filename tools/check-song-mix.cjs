@@ -3,8 +3,8 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const dist=__dirname+'/../dist/';
 function harness(options={}) {
-  const elements=new Map(),timers=new Map(),sounds=[],saved=new Map();
-  let clock=0,nextTimer=1,audio,yt,media,mediaSource;
+  const elements=new Map(),timers=new Map(),sounds=[],saved=new Map(),scrolls=[];
+  let clock=0,nextTimer=1,audio,yt,media,mediaSource,preferenceWrites=0;
   if(options.prefs)saved.set('sanpo-bass-preferences-v1',JSON.stringify(options.prefs));
   const later=(fn,delay=0,repeat=false)=>{const id=nextTimer++;timers.set(id,{fn,at:clock+delay/1000,repeat:repeat?delay/1000:0});return id;};
   class Element {
@@ -14,8 +14,8 @@ function harness(options={}) {
     emit(n,event={}){return Promise.all((this.listeners[n]||[]).map(fn=>fn({target:this,...event})));}
     setAttribute(k,v){this.attrs[k]=String(v);}getAttribute(k){return this.attrs[k];}removeAttribute(k){delete this.attrs[k];}
     appendChild(child){this.children.push(child);return child;}replaceChildren(...children){this.children=children;}
-    querySelector(){return null;}closest(){return this;}getBoundingClientRect(){return {top:220,bottom:420,left:20,right:600};}
-    scrollIntoView(){}focus(){}remove(){}click(){return this.emit('click');}
+    querySelector(){return null;}closest(){return this;}getBoundingClientRect(){return this.id==='transport'&&options.toolbarRect?options.toolbarRect:this.dataset.bar&&options.cardRect?options.cardRect:{top:220,bottom:420,left:20,right:600};}
+    scrollIntoView(settings){scrolls.push({bar:this.dataset.bar,settings});}focus(){}remove(){}click(){return this.emit('click');}
   }
   class Media extends Element {
     constructor(){super();this.paused=true;this.ended=false;this.seeking=false;this.readyState=4;this.duration=200;this._time=0;this._rate=1;this._volume=1;this.muted=false;this.frozen=false;this.playCalls=0;}
@@ -28,7 +28,7 @@ function harness(options={}) {
   const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
   const tabs=['beginner','intermediate','advanced'].map(level=>{const e=new Element();e.dataset.level=level;return e;});
   const cards=Array.from({length:66},(_,i)=>{const e=new Element();e.dataset.bar=String(i+1);return e;});
-  const document={getElementById:el,createElement:tag=>tag==='audio'?(media=new Media()):new Element(),querySelectorAll:s=>s==='[data-level]'?tabs:s==='.measure-card'?cards:[],querySelector:s=>{const m=s.match(/data-bar="(\d+)"/);return m?cards[+m[1]-1]:null;},body:new Element(),head:new Element(),documentElement:new Element(),addEventListener(){},hidden:false};
+  const document={getElementById:el,createElement:tag=>tag==='audio'?(media=new Media()):new Element(),querySelectorAll:s=>s==='[data-level]'?tabs:s==='.measure-card'?cards:[],querySelector:s=>{if(s==='.transport'&&options.toolbarRect)return el('transport');const m=s.match(/data-bar="(\d+)"/);return m?cards[+m[1]-1]:null;},body:new Element(),head:new Element(),documentElement:new Element(),fullscreenElement:options.fullscreen?new Element('fullscreenScore'):null,addEventListener(){},hidden:false};
   const param=()=>({value:1,calls:[],setValueAtTime(v,t){this.value=v;this.calls.push({kind:'set',value:v,time:t});},linearRampToValueAtTime(v,t){this.calls.push({kind:'ramp',value:v,time:t});},exponentialRampToValueAtTime(v,t){this.calls.push({kind:'exponential',value:v,time:t});},setTargetAtTime(v,t){this.value=v;this.calls.push({kind:'target',value:v,time:t});},cancelScheduledValues(){}});
   const node=kind=>({kind,gain:param(),frequency:{...param(),value:0},connections:[],connect(other){this.connections.push(other);return other;},disconnect(){this.connections=[];},start(time){sounds.push({node:this,time,scheduledAt:clock,frequency:this.frequency.value});},stop(time){this.stoppedAt=time;}});
   class AudioContext {
@@ -46,7 +46,7 @@ function harness(options={}) {
     playVideo(){this.playCalls++;if(!options.blockStart)this.setState(1);}pauseVideo(){this.pauseCalls++;this.setState(2);}
   }
   const window={AudioContext,innerHeight:900,YT:{Player:YouTube},addEventListener(){}};
-  const context={window,document,YT:window.YT,localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},setTimeout:(fn,d)=>later(fn,d),clearTimeout:id=>timers.delete(id),setInterval:(fn,d)=>later(fn,d,true),clearInterval:id=>timers.delete(id),URL:{createObjectURL:()=>'blob:test-local-audio',revokeObjectURL(){}},Blob,location:{origin:'https://practice.example.invalid'},console,Math,Uint8Array,Float32Array,performance:{now:()=>clock*1000}};
+  const context={window,document,YT:window.YT,localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>{saved.set(k,v);preferenceWrites++;}},setTimeout:(fn,d)=>later(fn,d),clearTimeout:id=>timers.delete(id),setInterval:(fn,d)=>later(fn,d,true),clearInterval:id=>timers.delete(id),URL:{createObjectURL:()=>'blob:test-local-audio',revokeObjectURL(){}},Blob,location:{origin:'https://practice.example.invalid'},console,Math,Uint8Array,Float32Array,performance:{now:()=>clock*1000}};
   vm.createContext(context);vm.runInContext(fs.readFileSync(dist+'score-data.js','utf8'),context);vm.runInContext(fs.readFileSync(dist+'app.js','utf8'),context);
   const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   async function advance(seconds){const end=clock+seconds;while(clock<end-1e-8){const delta=Math.min(.025,end-clock);clock+=delta;if(yt?.state===1&&!yt.frozen)yt.time+=delta*yt.rate;if(media&&!media.paused&&!media.ended&&!media.seeking&&media.readyState>=3&&!media.frozen)media._time+=delta*media.playbackRate;for(const[id,t]of[...timers])if(timers.has(id)&&t.at<=clock+1e-8){if(t.repeat)t.at+=t.repeat;else timers.delete(id);t.fn();}await flush();}}
@@ -54,7 +54,7 @@ function harness(options={}) {
   // Structural mute stages only; note-envelope decay is not a DSP simulation.
   function routingGain(n,seen=new Set()){if(!n||seen.has(n))return 0;if(n.kind==='destination')return 1;seen.add(n);return(n.kind==='gain'?n.gain.value:1)*n.connections.reduce((sum,c)=>sum+routingGain(c,new Set(seen)),0);}
   const bass=()=>sounds.filter(s=>s.node.kind==='oscillator'&&s.frequency>25&&s.frequency<500);
-  return{el,state,input,change,bar,advance,flush,sounds,bass,routingGain,saved,get yt(){return yt;},get media(){return media;},get clock(){return clock;},get audio(){return audio;},get mediaSource(){return mediaSource;},first:window.BASS_SCORE.firstDownbeat,start:n=>window.BASS_SCORE.firstDownbeat+(n-1)*240/92};
+  return{el,state,input,change,bar,advance,flush,sounds,bass,routingGain,saved,scrolls,setInputCaptureActive:window.BassPractice.setInputCaptureActive,get preferenceWrites(){return preferenceWrites;},get yt(){return yt;},get media(){return media;},get clock(){return clock;},get audio(){return audio;},get mediaSource(){return mediaSource;},first:window.BASS_SCORE.firstDownbeat,start:n=>window.BASS_SCORE.firstDownbeat+(n-1)*240/92};
 }
 
 (async()=>{
@@ -82,6 +82,24 @@ function harness(options={}) {
   checks.push('A selected local audio file mixes with guide bass, has independent volume, waits silently during buffering, and follows native rate/pause controls.');
   const fallback=harness({noMediaGain:true});fallback.el('localAudioInput').files=[{name:'practice.wav'}];await fallback.el('localAudioInput').emit('change');await fallback.el('songPlayBtn').click();await fallback.advance(.1);await fallback.input('songVolume',0);assert.equal(fallback.media.volume,0);await fallback.input('songVolume',37);assert.equal(fallback.media.volume,.37);
   checks.push('Local recording volume uses its dedicated Web Audio path and falls back to media-element volume when that path is unavailable.');
-  const zero=harness({prefs:{songVolume:0,guideVolume:0,clickVolume:0}});for(const name of['songVolume','guideVolume','clickVolume'])assert.equal(zero.state()[name],0,name+' zero preference was replaced by its default');checks.push('All three zero-volume preferences survive initialization.');
+  const mirrors=[['songVolume','barSongVolume'],['guideVolume','barGuideVolume'],['clickVolume','barClickVolume']];
+  const zero=harness({prefs:{songVolume:0,guideVolume:0,clickVolume:0}});for(const [name,barId] of mirrors){assert.equal(zero.state()[name],0,name+' zero preference was replaced by its default');for(const id of[name,barId]){assert.equal(Number(zero.el(id).value),0);assert.equal(zero.el(id+'Value').textContent,'0%');}}checks.push('All three zero-volume preferences survive initialization in the sticky transport and full mixer.');
+  const sticky=harness();assert(sticky.el('barSongVolume').disabled&&sticky.el('songVolume').disabled);await sticky.bar(5);await sticky.el('songPlayBtn').click();await sticky.advance(.2);assert(!sticky.el('barSongVolume').disabled&&!sticky.el('songVolume').disabled);
+  for(const [name,barId] of mirrors){
+    const before=sticky.preferenceWrites;await sticky.input(barId,23);assert.equal(sticky.state()[name],23);assert.equal(Number(sticky.el(name).value),23);assert.equal(sticky.el(name+'Value').textContent,'23%');assert.equal(sticky.el(barId+'Value').textContent,'23%');assert.equal(sticky.preferenceWrites-before,1,'A sticky input must save once, without recursively firing the full mixer');
+    await sticky.input(name,42);assert.equal(Number(sticky.el(barId).value),42);assert.equal(sticky.el(barId+'Value').textContent,'42%');assert.equal(JSON.parse(sticky.saved.get('sanpo-bass-preferences-v1'))[name],42);
+  }
+  await sticky.input('barSongVolume',19);assert.equal(sticky.yt.volume,19);await sticky.input('barGuideVolume',0);assert.equal(sticky.routingGain(sticky.bass().at(-1).node),0);await sticky.input('barGuideVolume',42);await sticky.input('barClickVolume',0);await sticky.advance(.6);assert.equal(sticky.routingGain(sticky.sounds.filter(s=>s.frequency>=1000).at(-1).node),0);assert(sticky.routingGain(sticky.bass().at(-1).node)>0);
+  checks.push('Sticky volume sliders and full mixer mirror values and labels bidirectionally, save once per gesture, and control the actual independent YouTube, guide and click routes.');
+  await local.input('barSongVolume',31);assert.equal(local.routingGain(local.mediaSource),.31);assert.equal(Number(local.el('songVolume').value),31);await fallback.input('barSongVolume',28);assert.equal(fallback.media.volume,.28);assert.equal(Number(fallback.el('songVolume').value),28);
+  await sticky.change('sourceMode','synth');assert(sticky.el('barSongVolume').disabled&&sticky.el('songVolume').disabled);assert(!sticky.el('barGuideVolume').disabled&&!sticky.el('barClickVolume').disabled);
+  checks.push('The sticky original-volume control applies to both local routing paths and is disabled together with the full mixer in guide-only mode.');
+  await sticky.change('sourceMode','youtube');await sticky.el('songPlayBtn').click();await sticky.advance(.2);sticky.setInputCaptureActive(true);const captureSounds=sticky.sounds.length,capturePlayCalls=sticky.yt.playCalls;await sticky.input('barGuideVolume',90);await sticky.input('barClickVolume',90);await sticky.input('barSongVolume',70);await sticky.el('playBtn').click();await sticky.el('songPlayBtn').click();await sticky.advance(.3);assert(!sticky.state().playing);assert.equal(sticky.yt.state,2);assert.equal(sticky.yt.playCalls,capturePlayCalls);assert.equal(sticky.sounds.length,captureSounds);sticky.setInputCaptureActive(false);assert(!sticky.el('playBtn').disabled);
+  checks.push('Changing sticky volumes during input capture cannot restart the original, guide or metronome; normal controls unlock after capture.');
+  const layout={toolbarRect:{top:16,bottom:310,left:0,right:1100},cardRect:{top:250,bottom:450,left:20,right:600}};
+  const covered=harness(layout);await covered.bar(5);await covered.el('songPlayBtn').click();await covered.advance(.1);assert(covered.scrolls.some(s=>s.bar==='5'),'A card obscured below the old 200px threshold must scroll past the taller toolbar');
+  const fullscreen=harness({...layout,fullscreen:true});await fullscreen.bar(5);await fullscreen.el('songPlayBtn').click();await fullscreen.advance(.1);assert(!fullscreen.scrolls.some(s=>s.bar==='5'),'Fullscreen score must ignore the external sticky toolbar rectangle');
+  const outside=harness({...layout,toolbarRect:{top:-330,bottom:-20,left:0,right:1100}});await outside.bar(5);await outside.el('songPlayBtn').click();await outside.advance(.1);assert(!outside.scrolls.some(s=>s.bar==='5'),'An offscreen toolbar must not reduce the score viewport');
+  checks.push('Auto-scroll uses the visible sticky toolbar’s actual lower edge, while fullscreen scores and offscreen toolbars retain their unobscured viewport.');
   const result={checkedAt:new Date().toISOString(),environment:'Deterministic Node VM with fake media clocks; no live streaming or listening claim.',passed:checks.length,checks};fs.writeFileSync(__dirname+'/../analysis/song-mix-validation.json',JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2));
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -93,6 +93,14 @@
       });
       return this._connectPromise;
     }
+    async prepare(){
+      // Resume the audio graph before asking an external player to start. This
+      // avoids losing opening notes while the AudioContext is waking up.
+      if(this._state!=='ready')throw new Error('먼저 베이스 연습실 탭의 소리를 연결해 주세요.');
+      const epoch=this._epoch;await this._resumeContext();
+      if(epoch!==this._epoch)throw abortError();
+      return this;
+    }
     async start(){
       if(this._state!=='ready')throw new Error('먼저 베이스 연습실 탭의 소리를 연결해 주세요.');
       const epoch=this._epoch;this._chunks=[];this._frames=0;this._reportedFrames=0;this._limit=false;
@@ -114,7 +122,7 @@
       const context=this._context;if(!context||context.state==='closed')throw abortError();
       if(context.state!=='suspended')return;
       let timer;
-      try{await Promise.race([context.resume(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('브라우저에서 소리를 시작하지 못했어요. 다시 연결한 뒤 ‘듣기 시작’을 직접 눌러 주세요.')),8000);})]);}
+      try{await Promise.race([context.resume(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('브라우저에서 소리를 시작하지 못했어요. 소리 공유를 다시 연결해 주세요.')),8000);})]);}
       finally{clearTimeout(timer);}
     }
     _progress(){safeCall(this.options.onProgress,{duration:this.duration,rms:this._lastRms,peak:this._lastPeak,state:this._state,maxSeconds:this.maxSeconds});}

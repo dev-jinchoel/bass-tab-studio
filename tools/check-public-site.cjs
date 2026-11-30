@@ -7,7 +7,7 @@ const html=fs.readFileSync(path.join(dist,'index.html'),'utf8');
 const checks=[];
 const ids=Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'DOM IDs must be unique');
-for(const id of ['savedTabSelect','loadSavedTabBtn','saveTabBtn','saveTabCopyBtn','generatorStrings','generatorPlayStyle','generatorHandSpan','physicalGuide','showFingeringToggle','youtubeSourceBtn','fileSourceBtn','youtubeCapturePanel','youtubeCaptureConnect','youtubeCaptureStart','youtubeCaptureFinish'])assert.ok(ids.includes(id),`Missing public feature control: ${id}`);
+for(const id of ['savedTabSelect','loadSavedTabBtn','saveTabBtn','saveTabCopyBtn','generatorStrings','generatorPlayStyle','generatorHandSpan','physicalGuide','showFingeringToggle','youtubeSourceBtn','fileSourceBtn','youtubeCapturePanel','youtubeCaptureConnect','youtubeCaptureStart','youtubeCaptureFinish','youtubeFullBtn','youtubePartialBtn','youtubeRangeStart','youtubeRangeEnd','youtubeCaptureProgress','barSongVolume','barGuideVolume','barClickVolume','scorePendingNotice'])assert.ok(ids.includes(id),`Missing public feature control: ${id}`);
 checks.push('Saved-score, instrument, and physical-guidance controls have unique IDs.');
 for(const match of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)){
   const url=match[1];if(/^(?:https?:|data:)/.test(url))continue;

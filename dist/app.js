@@ -30,6 +30,8 @@
     pos: S.firstDownbeat, playing:false, source:'synth', offset:0, loop:false, loopStart:Math.min(5,S.measures.length), loopEnd:Math.min(8,S.measures.length),
     countIn:true, bass:true, metronome:true, autoScroll:true, showFingering:prefs.showFingering!==false, zoom:1, phase:'paused', view:'cards',
     songVolume:savedNumber(prefs.songVolume,60,0,100),guideVolume:savedNumber(prefs.guideVolume,80,0,100),clickVolume:savedNumber(prefs.clickVolume,35,0,100)};
+  // The sticky transport and full mixer share one setting and one audio route.
+  const volumeControls={songVolume:['songVolume','barSongVolume'],guideVolume:['guideVolume','barGuideVolume'],clickVolume:['clickVolume','barClickVolume']};
   let ctx, master, runBus, guideBus, clickBus, countInBus, localSongGain, localMediaSource, timer, anchorAudio=0, anchorSong=0, scheduledUntil=0, synthScheduledUntilAudio=0, runGeneration=0;
   let events=[], soundingEvents=[], clickEvents=[], currentBar=-1, currentNote='', scrollBar=-1, toastTimer;
   let youtube=null, ytReady=false, ytPromise=null, ytError=false, sourceStarting=false;
@@ -79,11 +81,11 @@
     if(localSongGain)setGain(localSongGain,state.songVolume/100);
     else localAudio.volume=state.songVolume/100;
     if(ytReady){youtube.setVolume(state.songVolume);if(state.songVolume>0)youtube.unMute();else youtube.mute();}
-    for(const key of ['songVolume','guideVolume','clickVolume']){
-      if($(key))$(key).value=state[key];
-      if($(key+'Value'))$(key+'Value').textContent=`${state[key]}%`;
+    for(const [key,ids] of Object.entries(volumeControls))for(const id of ids){
+      if($(id))$(id).value=state[key];
+      if($(id+'Value'))$(id+'Value').textContent=`${state[key]}%`;
+      if(key==='songVolume'&&$(id))$(id).disabled=state.source==='synth';
     }
-    if($('songVolume'))$('songVolume').disabled=state.source==='synth';
   }
   function updateOffset(value,{preserveInput=false}={}) {
     if(state.source==='synth')return;
@@ -435,8 +437,15 @@
       const scrollTarget=state.view==='full'?fullBar:card;
       if(state.playing&&state.autoScroll&&scrollBar!==b&&scrollTarget){
         const r=scrollTarget.getBoundingClientRect();const h=window.innerHeight;
+        // The sticky bar grows with wrapping/volume controls. Its actual lower
+        // edge, not a fixed pixel guess, is the score's unobscured upper edge.
+        // In score fullscreen the page transport is outside the visible surface.
+        const toolbar=document.fullscreenElement?null:document.querySelector('.transport');
+        const toolbarRect=toolbar?.getBoundingClientRect();
+        const toolbarVisible=toolbarRect&&Number.isFinite(toolbarRect.top)&&Number.isFinite(toolbarRect.bottom)&&toolbarRect.bottom>toolbarRect.top&&toolbarRect.bottom>0&&toolbarRect.top<h;
+        const topLimit=toolbarVisible?clamp(toolbarRect.bottom+16,16,Math.max(16,h-96)):16;
         const horizontalOff=state.view==='full'&&(r.left<16||r.right>window.innerWidth-16);
-        if(r.top<200||r.bottom>h-110||horizontalOff)scrollTarget.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});
+        if(r.top<topLimit||r.bottom>h-110||horizontalOff)scrollTarget.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});
         scrollBar=b;
       }
       currentBar=b;
@@ -980,7 +989,7 @@
     $('midiBtn').addEventListener('click',downloadMIDI);
     $('fullscreenBtn').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.score-paper').requestFullscreen();}catch(_){toast('이 브라우저에서는 전체화면을 지원하지 않아요.');}});
     $('sourceMode').addEventListener('change',e=>switchSource(e.target.value));
-    for(const key of ['songVolume','guideVolume','clickVolume'])$(key)?.addEventListener('input',e=>{state[key]=clamp(Number(e.target.value)||0,0,100);applyMix();savePrefs();});
+    for(const [key,ids] of Object.entries(volumeControls))for(const id of ids)$(id)?.addEventListener('input',e=>{state[key]=clamp(Number(e.target.value)||0,0,100);applyMix();savePrefs();});
     $('audioOffset').addEventListener('input',e=>updateOffset(e.target.value,{preserveInput:true}));
     $('audioOffset').addEventListener('change',e=>updateOffset(e.target.value));
     $('offsetEarlierBtn')?.addEventListener('click',()=>updateOffset(state.offset-.05));

@@ -24,12 +24,12 @@ function makeStream({audio=true,surface='browser',handle='studio-test'}={}){
   const tracks=[track('video',{displaySurface:surface,handle})];if(audio)tracks.push(track('audio'));
   return {tracks,getTracks:()=>tracks,getVideoTracks:()=>tracks.filter(t=>t.kind==='video'),getAudioTracks:()=>tracks.filter(t=>t.kind==='audio')};
 }
-function harness({permission,sampleRate=22050,stream=makeStream(),moduleWait,initialState='suspended'}={}){
+function harness({permission,sampleRate=22050,stream=makeStream(),moduleWait,resumeWait,initialState='suspended'}={}){
   const state={permissionCalls:0,requested:null,contexts:[],nodes:[],stream};
   class FakeContext {
     constructor(options){this.requested=options;this.sampleRate=sampleRate;this.state=initialState;this.destination={};this.closed=0;state.contexts.push(this);this.audioWorklet={addModule:async url=>{state.workletUrl=url;if(moduleWait)await moduleWait.promise;}};}
     createMediaStreamSource(input){assert.equal(input,stream);this.source={connected:null,disconnected:false,connect(node){this.connected=node;},disconnect(){this.disconnected=true;}};return this.source;}
-    async resume(){this.state='running';}
+    async resume(){if(resumeWait)await resumeWait.promise;if(this.state!=='closed')this.state='running';}
     async close(){this.closed++;this.state='closed';}
   }
   class FakeNode {
@@ -85,6 +85,15 @@ function readWav(bytes){
     assert.equal(h.state.requested.audio.suppressLocalAudioPlayback,false);assert.match(h.state.workletUrl,/\/bass-tab-studio\/tab-audio-worklet\.js\?v=20261129-youtube$/);
     assert.equal(h.state.contexts[0].requested.sampleRate,22050);await session.connect();assert.equal(h.state.permissionCalls,1);session.cancel();await tick();
     assert.ok(h.state.stream.tracks.every(t=>t.stopped===1));assert.equal(h.state.contexts[0].closed,1);assert.equal(h.state.nodes[0].disconnected,true);
+  });
+  await check('Audio warm-up does not record preview audio and cancellation during warm-up cannot revive capture',async()=>{
+    const h=harness();const session=h.api.create();await session.connect();
+    assert.equal(h.state.contexts[0].state,'suspended');await session.prepare();assert.equal(h.state.contexts[0].state,'running');assert.equal(session.state,'ready');
+    h.state.nodes[0].pump(.6,{frequency:300,amplitude:.9});assert.equal(session.duration,0);
+    await session.start();h.state.nodes[0].pump(1.2,{frequency:110});const result=await session.finish();near(result.duration,1.2,1/22050,'warm-up must not prepend audio');
+    let crossings=0;for(let i=1;i<result.samples.length;i++)if(result.samples[i-1]<=0&&result.samples[i]>0)crossings++;near(crossings/result.duration,110,1,'only requested audio survives');
+    const resumeWait=deferred(),cancelled=harness({resumeWait});const old=cancelled.api.create();await old.connect();const warming=old.prepare();old.cancel();resumeWait.resolve();await assert.rejects(warming,error=>error.name==='AbortError');
+    assert.equal(old.state,'cancelled');assert.equal(cancelled.state.contexts[0].state,'closed');assert.ok(cancelled.state.stream.tracks.every(t=>t.stopped===1));
   });
   await check('Actual sine PCM survives stereo mixdown, pause/resume, and WAV round-trip without feedback',async()=>{
     let ended=0;const progress=[];const h=harness();const session=h.api.create({onEnded:()=>ended++,onProgress:p=>progress.push(p)});

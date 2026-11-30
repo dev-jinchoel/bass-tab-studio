@@ -108,6 +108,50 @@ check('Mixed-mode synthetic bass, high melody, and noise retain audible bass eve
   assert.ok(a.diagnostics.warnings.some(w=>w.includes('합주')));
   metrics.syntheticMixed={expectedBassNotes:bass.length,matchingBassAttacks:matching,detectedEvents:a.events.length,scope:'One synthetic interference fixture; not a real-song accuracy estimate.'};
 });
+check('A loud isolated kick does not erase later quiet bass notes on 4/5/6 strings',()=>{
+  const rows=[];
+  for(const stringCount of [4,5,6])for(const amplitude of [.004,.012]){
+    const pitches=stringCount===4?[28,33,38,40,43]:[23,28,35,40,45];
+    const notes=pitches.map((midi,i)=>({midi,start:.8+i*.9,duration:.65,amplitude,harmonics:[1,.3],decay:0}));
+    const f=fixture(notes,{sampleRate:16000,duration:6});
+    for(let i=0;i<f.sampleRate*.12;i++){
+      const t=i/f.sampleRate;
+      f.samples[Math.round(.2*f.sampleRate)+i]+=.9*Math.sin(2*Math.PI*(110*t-240*t*t))*Math.exp(-25*t);
+    }
+    const a=runFixture(f,{mode:'mixed',stringCount});
+    matchNotes(a,notes);
+    assert(a.diagnostics.analysisLevelRms<a.diagnostics.peakLowBandRms*.25,'An isolated peak must not set the whole-song signal gate');
+    rows.push({stringCount,amplitude,expectedNotes:notes.length,detectedNotes:a.events.length});
+  }
+  metrics.loudIntroQuietBass={rows,scope:'Six deterministic amplitude/transient fixtures, not a real-song transcription accuracy estimate.'};
+});
+check('Quiet repeated attacks after a loud intro remain distinct notes',()=>{
+  const notes=Array.from({length:8},(_,i)=>({midi:33,start:.8+i*.35,duration:.27,amplitude:.008,decay:1,harmonics:[1,.4,.2]}));
+  const f=fixture(notes,{sampleRate:22050,duration:4});
+  for(let i=0;i<f.sampleRate*.08;i++){
+    const t=i/f.sampleRate;
+    f.samples[Math.round(.2*f.sampleRate)+i]+=.8*Math.sin(2*Math.PI*(120*t-400*t*t))*Math.exp(-35*t);
+  }
+  const a=runFixture(f,{mode:'mixed'});matchNotes(a,notes);
+  const s=Analyzer.compose(a,{bpm:120,firstDownbeat:.8});
+  assert.equal(s.measures.flatMap(m=>m.notes.advanced).filter(n=>n.type==='note'&&!n.tieFromPrevious).length,notes.length);
+});
+check('Diagnostics distinguish measured periodicity from manual beat settings',()=>{
+  const f=fixture([28,33,38,35].map((midi,i)=>({midi,start:.2+i*.5,duration:.35})));
+  const automatic=runFixture(f),manual=runFixture(f,{bpm:111,firstDownbeat:0});
+  assert.equal(automatic.diagnostics.bpmSource,'estimated');
+  assert.equal(automatic.diagnostics.downbeatSource,'first_detected_attack');
+  assert.equal(manual.diagnostics.bpmSource,'manual');
+  assert.equal(manual.diagnostics.downbeatSource,'manual');
+  assert(automatic.diagnostics.warnings.some(w=>w.includes('처음 감지')));
+  assert(!manual.diagnostics.warnings.some(w=>w.includes('처음 감지')||w.includes('BPM은 자동')));
+  for(const a of [automatic,manual]){
+    assert(a.diagnostics.activeLowBandFrames<=a.diagnostics.analyzedFrames);
+    assert(a.diagnostics.unpitchedActiveFrameRatio>=0&&a.diagnostics.unpitchedActiveFrameRatio<=1);
+    assert(a.diagnostics.lowBandGateRms>=1e-5);
+    assert(!('accuracy' in a.diagnostics));
+  }
+});
 check('Higher and lower instruments are not folded into playable octaves',()=>{
   for(const harmonics of [[1],[1,.55,.27]]){
     // The expanded 24-fret four-string range now legitimately includes C4–G4.

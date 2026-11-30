@@ -296,11 +296,56 @@ async function check(name, fn) { await fn(); checks.push(name); }
     await h.trigger('generateTabBtn');
     assert.equal(h.workers.length, 0); assert.equal(h.counts.decoded, 0); assert.equal(h.loads.length, 0);
     assert.equal(h.youtube.opened.length,1);assert.equal(h.youtube.opened[0].videoId,'ctAMLdnQUfI');assert.equal(h.youtube.locked,true);
+    assert.equal(h.youtube.opened[0].captureMode,'full');assert.equal(h.el('scorePendingNotice').hidden,false);
     assert.equal(h.el('generateTabBtn').disabled,true);assert.equal(h.window.BassPractice.getScore().title,'既存の例');
     h.youtube.callbacks.onTitle('영상에서 확인한 제목');assert.equal(h.el('generatorTitle').value,'영상에서 확인한 제목');
-    h.youtube.callbacks.onCancel();assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);assert.equal(h.loads.length,0);
+    h.youtube.callbacks.onCancel();assert.equal(h.youtube.locked,false);assert.equal(h.el('generateTabBtn').disabled,false);assert.equal(h.loads.length,0);assert.equal(h.el('scorePendingNotice').hidden,true);
     const missing=await harness({youtube:false});missing.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';await missing.trigger('generateTabBtn');
     assert.equal(missing.el('generationStatus').dataset.state,'error');assert.match(missing.el('generationStatus').textContent,/새로고침|음원 파일/);
+  });
+
+  await check('Explicit partial ranges validate user times, lock during capture, and full mode ignores stale range fields',async()=>{
+    const h=await harness();h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';
+    assert.equal(h.el('youtubeFullBtn').getAttribute('aria-pressed'),'true');assert.equal(h.el('youtubeRangeFields').hidden,true);
+    await h.trigger('youtubePartialBtn');assert.equal(h.el('youtubeRangeFields').hidden,false);
+    for(const [start,end] of [['0:45',''],['0:90','1:40'],['1:30','1:00'],['1:00','10:00'],['-1','10'],['0','0.5'],['1:00','NaN']]){
+      h.el('youtubeRangeStart').value=start;h.el('youtubeRangeEnd').value=end;await h.trigger('generateTabBtn');
+      assert.equal(h.youtube.opened.length,0,`${start} to ${end} must not open capture`);assert.equal(h.el('generationStatus').dataset.state,'error');assert.equal(h.youtube.locked,false);
+    }
+    h.el('youtubeRangeStart').value='1:15.25';h.el('youtubeRangeEnd').value='105.75';await h.trigger('generateTabBtn');
+    assert.equal(h.youtube.opened[0].captureMode,'range');assert.equal(h.youtube.opened[0].rangeStart,75.25);assert.equal(h.youtube.opened[0].rangeEnd,105.75);
+    for(const id of ['youtubeFullBtn','youtubePartialBtn','youtubeRangeStart','youtubeRangeEnd'])assert.equal(h.el(id).disabled,true);
+    await h.trigger('youtubeFullBtn');assert.equal(h.el('youtubePartialBtn').getAttribute('aria-pressed'),'true','Busy handler must not change selected plan');
+    h.youtube.callbacks.onCancel();await h.trigger('youtubeFullBtn');h.el('youtubeRangeEnd').value='bad';await h.trigger('generateTabBtn');
+    assert.equal(h.youtube.opened[1].captureMode,'full');assert.equal(h.youtube.opened[1].rangeStart,undefined);assert.equal(h.youtube.opened[1].rangeEnd,undefined);h.youtube.callbacks.onCancel();
+  });
+
+  await check('File input is independent of unfinished YouTube range edits',async()=>{
+    const h=await harness();await h.trigger('youtubePartialBtn');h.el('youtubeRangeEnd').value='invalid';
+    await generate(h,audioFile());assert.equal(h.el('youtubeRangeSetup').hidden,true);assert.equal(h.youtube.opened.length,0);
+    await h.trigger('youtubeSourceBtn');assert.equal(h.el('youtubeRangeSetup').hidden,false);
+  });
+
+  await check('New sources and ranges discard inherited timing estimates while preserving deliberate user timing input',async()=>{
+    const h=await harness();await generate(h,audioFile());assert.equal(h.el('generatorBpm').value,'120');
+    await h.trigger('youtubeSourceBtn');h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';await h.trigger('generatorYoutube','input');
+    assert.equal(h.el('generatorBpm').value,'');assert.equal(h.el('generatorStart').value,'');
+    await h.trigger('generateTabBtn');assert.equal(h.youtube.opened[0].bpm,null);assert.equal(h.youtube.opened[0].firstDownbeat,null);h.youtube.callbacks.onCancel();
+    await generate(h,audioFile());await h.trigger('youtubeSourceBtn');await h.trigger('youtubePartialBtn');assert.equal(h.el('generatorBpm').value,'');assert.equal(h.el('generatorStart').value,'');
+    h.el('generatorBpm').value='92';await h.trigger('generatorBpm','input');h.el('generatorStart').value='0.25';await h.trigger('generatorStart','input');
+    h.el('youtubeRangeStart').value='1:00';h.el('youtubeRangeEnd').value='1:30';await h.trigger('youtubeRangeEnd','input');
+    h.el('generatorYoutube').value='https://youtu.be/P155LYory5g';await h.trigger('generatorYoutube','input');await h.trigger('generateTabBtn');
+    assert.equal(h.youtube.opened.at(-1).bpm,92);assert.equal(h.youtube.opened.at(-1).firstDownbeat,.25);h.youtube.callbacks.onCancel();
+  });
+
+  await check('Early completion is saved and rebuilt as a partial capture, not a complete song',async()=>{
+    const h=await harness({realAnalysis:true});h.el('generatorYoutube').value='https://youtu.be/ctAMLdnQUfI';h.el('generatorBpm').value='120';h.el('generatorStart').value='0';h.el('generatorMode').value='bass';
+    await h.trigger('generateTabBtn');const captured={...capturedAudio(4,0),captureMode:'full',requestedStart:0,requestedEnd:90,completeRange:false,endedEarly:true};
+    const pending=h.youtube.callbacks.onResult(captured);await until(()=>h.workers[0]?.message,'Early captured audio should still be analyzed');h.workers[0].completeReal();await pending;
+    assert.match(h.el('generationStatus').textContent,/전체 곡이 아닌 부분/);assert.equal(h.el('scorePendingNotice').hidden,true);
+    assert.equal(h.writes.at(-1).settings.captureMode,'range');assert.equal(h.writes.at(-1).settings.rangeStart,0);assert.equal(h.writes.at(-1).settings.rangeEnd,4);
+    assert.match(h.window.BassPractice.getScore().provenance.capture,/받은 부분만/);
+    h.el('generatorBpm').value='110';await h.trigger('rebuildScoreBtn');assert.equal(h.el('generationStatus').dataset.state,'success',h.el('generationStatus').textContent);assert.equal(h.writes.at(-1).settings.captureMode,'range');assert.equal(h.writes.at(-1).settings.rangeEnd,4);assert.match(h.writes.at(-1).score.provenance.capture,/받은 부분만/);
   });
 
   await check('YouTube PCM runs through the real worker into three difficulty levels, 4/5/6 strings, local playback and saved projects',async()=>{

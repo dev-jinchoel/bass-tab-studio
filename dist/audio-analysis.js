@@ -119,12 +119,19 @@
       let energy=0,end=Math.min(pcm.length,(f+1)*HOP);for(let i=f*HOP;i<end;i++)energy+=pcm[i]*pcm[i];
       envelope[f]=Math.sqrt(energy/Math.max(1,end-f*HOP));peak=Math.max(peak,envelope[f]);
     }
-    const rmsGate=Math.max(1e-5,peak*(mode==='bass'?.014:.027));
+    // A single kick or a loud introductory hit must not set the rejection level
+    // for every quieter note later in the song. Estimate a sustained level from
+    // the non-silent envelope, while retaining the absolute floor and pitch
+    // periodicity checks. This is amplitude conditioning, not source separation.
+    const activeLevels=Array.from(envelope).filter(e=>e>1e-5).sort((a,b)=>a-b);
+    const sustainedPeak=activeLevels.length?activeLevels[Math.floor((activeLevels.length-1)*.9)]:0;
+    const analysisLevel=Math.min(peak,sustainedPeak*1.5);
+    const rmsGate=Math.max(1e-5,analysisLevel*(mode==='bass'?.014:.027));
     const attacks=[],releases=[];let lastAttack=-1;
     for(let i=0;i<count;i++){
       const e=envelope[i],previous=envelope[Math.max(0,i-1)],before=envelope[Math.max(0,i-2)];
       const time=i*HOP/TARGET_RATE;
-      if(e>rmsGate&&((previous<=rmsGate)||(e>Math.max(previous,before)*(mode==='bass'?1.65:1.85)&&e>peak*.055))&&time-lastAttack>.085){attacks.push(time);lastAttack=time;}
+      if(e>rmsGate&&((previous<=rmsGate)||(e>Math.max(previous,before)*(mode==='bass'?1.65:1.85)&&e>analysisLevel*.055))&&time-lastAttack>.085){attacks.push(time);lastAttack=time;}
       if(e<=rmsGate&&previous>rmsGate)releases.push(time);
     }
     // Search beyond playable pitches, then reject them. Restricting the search
@@ -180,13 +187,16 @@
     const tempo=estimateTempo(envelope,attacks.length>=3?attacks:usable.map(e=>e.start));
     const bpm=finite(options.bpm)?clamp(Number(options.bpm),40,240):tempo.bpm;
     const firstDownbeat=finite(options.firstDownbeat)?clamp(Number(options.firstDownbeat),0,Math.max(0,duration-.1)):(attacks[0]??usable[0]?.start??0);
-    const warnings=['박자와 첫 마디 시작은 추정값이에요. 원음에 맞게 확인해 주세요.'];
+    const warnings=['박자는 선택한 값을 사용해요. 원음의 박자와 맞는지 확인해 주세요.'];
+    if(!finite(options.bpm))warnings.push('BPM은 자동 추정값이에요. 원곡의 박자와 비교해 주세요.');
+    if(!finite(options.firstDownbeat))warnings.push('첫 마디는 처음 감지한 소리를 기준으로 놓았어요. 못갖춘마디·전주가 있으면 직접 맞춰 주세요.');
     if(mode==='mixed')warnings.push('합주 음원의 검출 범위에는 베이스 외에 킥·피아노·기타·신시사이저가 섞일 수 있어요. 고음 포지션은 특히 원음과 비교해 주세요.');
-    if(tempo.halfTimeAmbiguous)warnings.push('템포가 절반 또는 두 배로 잡힐 수 있어요.');
+    if(tempo.halfTimeAmbiguous&&!finite(options.bpm))warnings.push('템포가 절반 또는 두 배로 잡힐 수 있어요.');
     if(!usable.length)warnings.push('뚜렷한 저음의 음높이를 검출하지 못했어요.');
     if(onProgress)onProgress(.84,'검출한 음을 연습용 박자에 정리하고 있어요');
-    return {version:2,method:'bass-periodicity-multistring-v2',events:usable,duration,bpm,firstDownbeat,tempoConfidence:tempo.confidence,meter:meterOf(options.meter),mode,stringCount:instrument.stringCount,
-      diagnostics:{analyzedFrames:count,voicedFrames:voiced,voicedFrameRatio:voiced?voiced/count:0,meanPeriodicity:voiced?sumConfidence/voiced:0,detectedEvents:usable.length,uncertainEvents:usable.filter(e=>e.confidence<.92).length,uncertainEventRatio:usable.length?usable.filter(e=>e.confidence<.92).length/usable.length:0,peakLowBandRms:peak,silent:peak<1e-5,halfTimeAmbiguous:tempo.halfTimeAmbiguous,pitchRange:[instrument.minMidi,instrument.maxMidi],timingResolutionSeconds:HOP/TARGET_RATE,warnings},
+    const activeFrames=frames.filter(f=>f.rms>rmsGate).length;
+    return {version:2,method:'bass-periodicity-multistring-v2.1',events:usable,duration,bpm,firstDownbeat,tempoConfidence:tempo.confidence,meter:meterOf(options.meter),mode,stringCount:instrument.stringCount,
+      diagnostics:{analyzedFrames:count,voicedFrames:voiced,voicedFrameRatio:voiced?voiced/count:0,activeLowBandFrames:activeFrames,unpitchedActiveFrameRatio:activeFrames?Math.max(0,(activeFrames-voiced)/activeFrames):0,meanPeriodicity:voiced?sumConfidence/voiced:0,detectedEvents:usable.length,uncertainEvents:usable.filter(e=>e.confidence<.92).length,uncertainEventRatio:usable.length?usable.filter(e=>e.confidence<.92).length/usable.length:0,peakLowBandRms:peak,analysisLevelRms:analysisLevel,lowBandGateRms:rmsGate,silent:peak<1e-5,halfTimeAmbiguous:tempo.halfTimeAmbiguous,bpmSource:finite(options.bpm)?'manual':'estimated',downbeatSource:finite(options.firstDownbeat)?'manual':'first_detected_attack',pitchRange:[instrument.minMidi,instrument.maxMidi],timingResolutionSeconds:HOP/TARGET_RATE,warnings},
       provenance:{description:'브라우저에서 저음의 주기성과 공격점을 계산한 자동 초안. 베이스 음원 분리 또는 신경망 채보 모델이 아닙니다.',confidenceMeaning:'confidence는 주기성 지표이며, 음정 정확도나 베이스 악기 식별 확률이 아닙니다.'}};
   }
   function fingering(midi,previous,instrument){
@@ -273,5 +283,5 @@
     if(score.analysis.omittedEvents)score.provenance.rangeNotice=`선택한 ${instrument.stringCount}현 0–24프렛 범위 밖의 검출음 ${score.analysis.omittedEvents}개는 쉼표로 남겼습니다. 음높이를 임의로 옮기지 않았습니다.`;
     return Instruments.annotateScore(score,{stringCount:instrument.stringCount,playStyle:options.playStyle,handSpan:options.handSpan});
   }
-  return {analyze,compose,version:'2.0.0',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
+  return {analyze,compose,version:'2.1.0',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
 });

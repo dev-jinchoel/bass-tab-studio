@@ -88,3 +88,40 @@
 @media(max-width:800px){.youtube-capture-layout{grid-template-columns:1fr}.youtube-capture-controls{display:grid;grid-template-columns:1fr 1fr}.capture-monitor{grid-column:1/-1}.youtube-capture-controls .button{padding:10px}.youtube-capture-heading{flex-wrap:wrap}.youtube-capture-stage iframe{min-height:220px}.youtube-capture-panel{padding:16px}}
 @media(max-width:430px){.source-choice{gap:8px}.source-choice-button{min-width:0;padding:12px;font-size:.95rem}.source-choice-button span{font-size:.875rem}.youtube-capture-controls{grid-template-columns:1fr}.youtube-source-intro{padding:18px 12px}.youtube-capture-panel{padding:12px}.capture-instructions{padding-left:19px}}
 @media print{.youtube-capture-panel,.source-choice{display:none!important}}
+
+/* Whole-song default and explicit clip selection. */
+.youtube-range-setup{margin-top:22px;padding:20px;border:1px solid #4e6248;border-radius:12px;background:#18281f}
+.capture-range-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
+.capture-range-heading h3{font-size:1rem}
+.capture-range-heading>span{font-size:.875rem;color:#b9d99b}
+.capture-range-choice{display:flex;gap:10px;flex-wrap:wrap}
+.capture-range-choice button{padding:11px 16px;border:1px solid #596c51;border-radius:8px;background:transparent;color:#d9e6cf;font-size:1rem;font-weight:600}
+.capture-range-choice button[aria-pressed="true"]{background:#c5f06b;border-color:#c5f06b;color:#1c2814}
+.capture-range-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px;max-width:580px}
+.capture-range-fields label{display:flex;flex-direction:column;gap:8px;color:#dce8d4;font-size:1rem}
+.capture-range-fields input{width:100%;min-width:0;padding:11px 13px;min-height:46px;background:#101d16;color:#f1f5ed;border:1px solid #6c805d;border-radius:8px;font-family:'IBM Plex Mono',monospace;font-size:1.1rem}
+.youtube-range-setup>.builder-help{margin-top:12px;font-size:.875rem;line-height:1.8}
+.capture-range-label{padding:11px 14px;border-radius:8px;background:#273b23;border:1px solid #5b7547;color:#d8f2b2;font-size:1rem;line-height:1.6;margin-bottom:18px!important}
+.capture-monitor progress{display:block;width:100%;height:8px;margin:4px 0 16px;accent-color:#c5f06b}
+.capture-monitor progress::-webkit-progress-bar{background:#39483d;border-radius:8px}
+.capture-monitor progress::-webkit-progress-value{background:#c5f06b;border-radius:8px}
+.capture-monitor progress::-moz-progress-bar{background:#c5f06b;border-radius:8px}
+
+/* Keep the three actual mixer channels within reach while reading TAB. */
+.transport-volume{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;padding:12px 2px 2px;margin-top:10px;border-top:1px solid #3e4d46}
+.transport-volume-channel{min-width:0}
+.transport-volume-channel label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.875rem;line-height:1.5;color:#d1dfd8}
+.transport-volume-channel output{font-family:'IBM Plex Mono',monospace;font-size:.875rem;color:#c5f06b}
+.transport-volume-channel input{display:block;width:100%;min-width:0;height:22px;margin:3px 0 0;accent-color:#c5f06b}
+.transport-volume-channel:has(input:disabled){opacity:.55}
+.measure-card,.section-heading,#practiceSettings,.song-mixer,.full-score-section{scroll-margin-top:265px}
+.accuracy-help{margin-top:18px;border:1px solid #526149;border-radius:10px;background:#1b2b23}
+.accuracy-help summary{padding:15px 17px;font-size:1rem;cursor:pointer;color:#d7e9c6}
+.accuracy-help-content{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:4px 17px 18px}
+.accuracy-help-content h4{font-size:1rem;color:#e1efcf;margin:0 0 8px}
+.accuracy-help-content p{font-size:.875rem;line-height:1.85;color:#bfcdbf;word-break:keep-all}
+.accuracy-help>p{font-size:.875rem;line-height:1.8;padding:0 17px 18px;color:#d6dcbe}
+.score-pending-notice{padding:14px 18px;border:1px solid #617b41;background:#2b3921;border-radius:10px;margin-bottom:18px;color:#e4f3cd;font-size:1rem;line-height:1.7}
+@media(max-width:800px){.accuracy-help-content{grid-template-columns:1fr;gap:18px}.transport-volume{gap:14px}.measure-card,.section-heading,#practiceSettings,.song-mixer,.full-score-section{scroll-margin-top:280px}}
+@media(max-width:600px){.youtube-range-setup{padding:15px 12px}.capture-range-heading{align-items:flex-start;flex-direction:column;gap:5px}.capture-range-choice button{flex:1;font-size:.9375rem;padding:11px 8px}.capture-range-fields{gap:12px}.transport-volume{gap:11px;padding-top:9px;margin-top:9px}.transport-volume-channel label{display:block;font-size:.875rem}.transport-volume-channel output{display:block;font-size:.875rem}.transport-volume-channel input{height:24px}.measure-card,.section-heading,#practiceSettings,.song-mixer,.full-score-section{scroll-margin-top:330px}}
+@media print{.youtube-range-setup,.accuracy-help{display:none!important}}
