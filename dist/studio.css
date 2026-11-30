@@ -125,3 +125,15 @@
 @media(max-width:800px){.accuracy-help-content{grid-template-columns:1fr;gap:18px}.transport-volume{gap:14px}.measure-card,.section-heading,#practiceSettings,.song-mixer,.full-score-section{scroll-margin-top:280px}}
 @media(max-width:600px){.youtube-range-setup{padding:15px 12px}.capture-range-heading{align-items:flex-start;flex-direction:column;gap:5px}.capture-range-choice button{flex:1;font-size:.9375rem;padding:11px 8px}.capture-range-fields{gap:12px}.transport-volume{gap:11px;padding-top:9px;margin-top:9px}.transport-volume-channel label{display:block;font-size:.875rem}.transport-volume-channel output{display:block;font-size:.875rem}.transport-volume-channel input{height:24px}.measure-card,.section-heading,#practiceSettings,.song-mixer,.full-score-section{scroll-margin-top:330px}}
 @media print{.youtube-range-setup,.accuracy-help{display:none!important}}
+
+.youtube-acquisition-choice{margin:18px 0 22px;padding:16px 18px;border:1px solid #526149;border-radius:12px;background:#19251f}
+.youtube-acquisition-buttons{display:flex;gap:12px;flex-wrap:wrap}
+.youtube-acquisition-buttons button{flex:1;min-width:210px;text-align:left;padding:13px 16px;border:1px solid #596c51;border-radius:9px;background:#202e24;color:#e6efdd;font-size:1rem;font-weight:600}
+.youtube-acquisition-buttons button span{display:block;margin-top:6px;font-size:.875rem;font-weight:400;color:#bdcdb9}
+.youtube-acquisition-buttons button[aria-pressed="true"]{border-color:#c5f06b;background:#2e4028;box-shadow:inset 0 0 0 1px #c5f06b}
+.youtube-acquisition-buttons button:disabled{cursor:not-allowed;opacity:.62}
+.youtube-service-status{margin:12px 0 0;font-size:.875rem;line-height:1.8;color:#c9d7c0}
+.youtube-service-status[data-state="ready"]{color:#c5f06b}
+.youtube-service-status[data-state="error"]{color:#ffd1a8}
+@media(max-width:600px){.youtube-acquisition-choice{padding:13px 12px}.youtube-acquisition-buttons{gap:9px}.youtube-acquisition-buttons button{min-width:0;flex-basis:100%;padding:12px}}
+@media print{.youtube-acquisition-choice{display:none!important}}

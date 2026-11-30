@@ -1,0 +1,14 @@
+# Creates only the optional link-audio backend. The website stays on GitHub Pages.
+# Review the account's bandwidth/build spend settings before deploying.
+services:
+  - type: web
+    name: bass-tab-link-audio
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /health
+    envVars:
+      - key: BASS_ALLOWED_ORIGINS
+        value: https://dev-jinchoel.github.io

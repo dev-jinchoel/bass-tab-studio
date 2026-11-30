@@ -8,6 +8,7 @@ const checks=[];
 const ids=Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1]);
 assert.equal(new Set(ids).size,ids.length,'DOM IDs must be unique');
 for(const id of ['savedTabSelect','loadSavedTabBtn','saveTabBtn','saveTabCopyBtn','generatorStrings','generatorPlayStyle','generatorHandSpan','physicalGuide','showFingeringToggle','youtubeSourceBtn','fileSourceBtn','youtubeCapturePanel','youtubeCaptureConnect','youtubeCaptureStart','youtubeCaptureFinish','youtubeFullBtn','youtubePartialBtn','youtubeRangeStart','youtubeRangeEnd','youtubeCaptureProgress','barSongVolume','barGuideVolume','barClickVolume','scorePendingNotice'])assert.ok(ids.includes(id),`Missing public feature control: ${id}`);
+for(const id of ['youtubeAcquisitionChoice','youtubeAutomaticBtn','youtubeTabBtn','youtubeServiceStatus','youtubeSourceHeading','youtubeSourceDescription','youtubeSourceMeta'])assert.ok(ids.includes(id),`Missing link service control: ${id}`);
 checks.push('Saved-score, instrument, and physical-guidance controls have unique IDs.');
 for(const match of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)){
   const url=match[1];if(/^(?:https?:|data:)/.test(url))continue;
@@ -16,6 +17,9 @@ for(const match of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/
 }
 const scripts=Array.from(html.matchAll(/<script\b[^>]*src="\.\/([^?"]+)/g),m=>m[1]);
 for(const required of ['bass-instruments.js','tab-library.js','audio-analysis.js','generator.js','app.js','full-score.js','tab-audio-capture.js','youtube-source.js'])assert.ok(scripts.includes(required),`Missing script ${required}`);
+for(const required of ['service-config.js','link-audio-source.js'])assert.ok(scripts.includes(required),`Missing link service asset ${required}`);
+assert.ok(scripts.indexOf('service-config.js')<scripts.indexOf('link-audio-source.js'));
+assert.ok(scripts.indexOf('link-audio-source.js')<scripts.indexOf('generator.js'));
 assert.ok(scripts.indexOf('bass-instruments.js')<scripts.indexOf('app.js'));
 assert.ok(scripts.indexOf('tab-library.js')<scripts.indexOf('generator.js'));
 checks.push('Every referenced asset exists and resolves beneath a GitHub Pages project URL.');

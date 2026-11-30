@@ -33,10 +33,27 @@ jobs:
           node tools/check-tab-audio-capture.cjs
           node tools/check-youtube-source.cjs
           node tools/check-youtube-clip-playback.cjs
+          node tools/check-link-audio-source.cjs
+          python -m unittest discover -s server/tests -p 'test_*.py'
           node tools/check-public-site.cjs
 
+  verify-link-service:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+      - name: Build optional link-audio service
+        run: docker build --file server/Dockerfile --tag bass-tab-link-audio:test server
+      - name: Verify service startup without downloading a video
+        run: |
+          docker run -d --name bass-link-check -p 127.0.0.1:8765:8080 -e PORT=8080 bass-tab-link-audio:test
+          python tools/check-link-service-startup.py
+      - name: Stop validation container
+        if: always()
+        run: docker rm -f bass-link-check || true
+
   deploy:
-    needs: verify
+    needs: [verify, verify-link-service]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

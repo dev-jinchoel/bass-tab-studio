@@ -1,3 +1,7 @@
 analysis/*.json
 *.log
 .DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.env
