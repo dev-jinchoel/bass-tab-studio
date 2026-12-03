@@ -28,7 +28,7 @@
   const offsets={youtube:savedNumber(prefs.offsets?.youtube,0,-30,30),local:savedNumber(prefs.offsets?.local,0,-30,30)};
   const state = {level: validLevel(prefs.level) ? prefs.level : 'beginner', tempo: clamp(Number(prefs.tempo)||S.bpm,40,240),
     pos: S.firstDownbeat, playing:false, source:'synth', offset:0, loop:false, loopStart:Math.min(5,S.measures.length), loopEnd:Math.min(8,S.measures.length),
-    countIn:true, bass:true, metronome:true, autoScroll:true, showFingering:prefs.showFingering!==false, zoom:1, phase:'paused', view:'cards',
+    countIn:true, bass:true, metronome:true, autoScroll:true, followPaused:false, showFingering:prefs.showFingering!==false, zoom:1, phase:'paused', view:'cards',
     songVolume:savedNumber(prefs.songVolume,60,0,100),guideVolume:savedNumber(prefs.guideVolume,80,0,100),clickVolume:savedNumber(prefs.clickVolume,35,0,100)};
   // The sticky transport and full mixer share one setting and one audio route.
   const volumeControls={songVolume:['songVolume','barSongVolume'],guideVolume:['guideVolume','barGuideVolume'],clickVolume:['clickVolume','barClickVolume']};
@@ -40,6 +40,12 @@
   let mediaWaiting=false,lastExternalTime=null,lastExternalAdvance=0;
   let localURL=null,localFile=null;
   let inputCaptureActive=false;
+  const practiceState=()=>({...state,currentBar:atBar(state.pos),totalBars:S.measures.length,inputCaptureActive});
+  function notifyPracticeState() {
+    if(typeof CustomEvent==='function')window.dispatchEvent?.(new CustomEvent('bass-practice-state',{detail:practiceState()}));
+  }
+  const isInteractiveTarget=target=>target?.isContentEditable||target?.closest?.('input, select, textarea, button, a, audio, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="textbox"], [role="slider"], [role="combobox"]');
+  const isScrollControlTarget=target=>target?.isContentEditable||target?.closest?.('input, select, textarea, audio, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="slider"], [role="combobox"]');
   const youtubeStart=()=>Number.isFinite(S.youtubeStart)?S.youtubeStart:0;
   const youtubeTime=position=>Math.max(0,position+youtubeStart()+state.offset);
   const youtubeScoreTime=()=>youtube.getCurrentTime()-youtubeStart()-state.offset;
@@ -261,7 +267,7 @@
     S=next;meter=S.meter;beatUnit=4/meter[1];beatsPerBar=meter[0]*beatUnit;
     beatSec=60/S.bpm;scoreEnd=S.firstDownbeat+S.measures.length*beatsPerBar*beatSec;
     state.level=validLevel(options.level)?options.level:playback?.level||(validLevel(state.level)?state.level:'beginner');
-    state.pos=S.firstDownbeat;state.tempo=playback?.tempo??S.bpm;state.loop=false;state.loopStart=1;state.loopEnd=Math.min(4,S.measures.length);state.view='cards';
+    state.pos=S.firstDownbeat;state.tempo=playback?.tempo??S.bpm;state.loop=false;state.loopStart=1;state.loopEnd=Math.min(4,S.measures.length);state.view='cards';state.followPaused=false;
     state.offset=0;offsets.youtube=playback?playback.offsets.youtube:keepMedia?previousOffsets.youtube:0;offsets.local=playback?playback.offsets.local:keepMedia?previousOffsets.local:0;mediaWaiting=false;lastExternalTime=null;
     currentBar=-1;currentNote='';scrollBar=-1;
     $('progressRange').min=S.firstDownbeat;$('progressRange').max=scoreEnd-.001;$('progressRange').step=.01;
@@ -435,7 +441,7 @@
       if(state.view==='full'&&state.playing)fullBar?.classList.add('is-current');
       document.querySelectorAll('.section-button').forEach(n=>{n.classList.toggle('is-active',n.dataset.section===sec.id);n.setAttribute('aria-current',n.dataset.section===sec.id?'true':'false');});
       const scrollTarget=state.view==='full'?fullBar:card;
-      if(state.playing&&state.autoScroll&&scrollBar!==b&&scrollTarget){
+      if(state.playing&&state.autoScroll&&!state.followPaused&&scrollBar!==b&&scrollTarget){
         const r=scrollTarget.getBoundingClientRect();const h=window.innerHeight;
         // The sticky bar grows with wrapping/volume controls. Its actual lower
         // edge, not a fixed pixel guess, is the score's unobscured upper edge.
@@ -449,6 +455,7 @@
         scrollBar=b;
       }
       currentBar=b;
+      notifyPracticeState();
     }
     document.querySelectorAll('.playhead').forEach(n=>n.setAttribute('opacity','0'));
     const head=document.querySelector(`.measure-card[data-bar="${b}"] .playhead`);
@@ -463,12 +470,14 @@
   function updateLoop() {
     $('loopToggle').checked=state.loop;
     document.querySelectorAll('.measure-card').forEach(c=>c.classList.toggle('in-loop',state.loop&&Number(c.dataset.bar)>=state.loopStart&&Number(c.dataset.bar)<=state.loopEnd));
+    notifyPracticeState();
   }
   function updateTempo() {
     $('tempoRange').min=Math.min(40,state.tempo);$('tempoRange').max=Math.max(240,state.tempo);
     $('tempoRange').value=state.tempo;$('tempoValue').textContent=Number(state.tempo.toFixed(1));
     $('speedValue').textContent=`${Math.round(state.tempo/S.bpm*100)}%`;
     savePrefs();
+    notifyPracticeState();
   }
   async function ensureAudio() {
     if(!ctx) {
@@ -712,9 +721,12 @@
     for(const id of ['playBtn','songPlayBtn'])if($(id))$(id).disabled=inputCaptureActive;
     localAudio.controls=!inputCaptureActive;
     readyMixStatus();
+    notifyPracticeState();
     return inputCaptureActive;
   }
   function syncVisibleView() {
+    const selected=document.body.dataset.scoreView;
+    if(selected==='cards'||selected==='full'){state.view=selected;return;}
     if(!window.BassFullScore||!$('fullScoreSection'))return;
     const r=$('fullScoreSection').getBoundingClientRect();
     state.view=r.top<window.innerHeight*.5&&r.bottom>160?'full':'cards';
@@ -722,6 +734,18 @@
   function scrollToCurrentBar() {
     const selector=state.view==='full'?`.full-score-measure[data-full-bar="${atBar(state.pos)}"]`:`.measure-card[data-bar="${atBar(state.pos)}"]`;
     document.querySelector(selector)?.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});
+  }
+  function pauseFollowing() {
+    if(!state.playing||!state.autoScroll||state.followPaused)return false;
+    state.followPaused=true;
+    notifyPracticeState();
+    return true;
+  }
+  function resumeFollowing() {
+    state.autoScroll=true;state.followPaused=false;
+    $('autoScrollToggle').checked=true;
+    syncVisibleView();scrollBar=atBar(state.pos);
+    scrollToCurrentBar();notifyPracticeState();
   }
   function seek(t,scroll=false) {
     if(scroll)syncVisibleView();
@@ -764,6 +788,16 @@
       }
     }
     updatePosition(true);
+  }
+  function setLoopRange({startBar,endBar,enabled=true,seekToStart=false}={}) {
+    if(!Number.isInteger(startBar)||!Number.isInteger(endBar)||startBar<1||endBar<startBar||endBar>S.measures.length)throw new Error('현재 악보 안에서 올바른 반복 시작·끝 마디를 선택해 주세요.');
+    if(typeof enabled!=='boolean'||typeof seekToStart!=='boolean')throw new Error('반복 설정이 올바르지 않아요.');
+    if(inputCaptureActive)return false;
+    changeLoop(()=>{
+      state.loopStart=startBar;state.loopEnd=endBar;state.loop=enabled;
+      $('loopStart').value=startBar;$('loopEnd').value=endBar;
+    },seekToStart?startOf(startBar):null);
+    return {startBar:state.loopStart,endBar:state.loopEnd,enabled:state.loop};
   }
   function applyTempo(value) {
     const v=state.source==='synth'?clamp(Number(value)||S.bpm,40,240):Math.max(1,Number(value)||S.bpm),changed=Math.abs(v-state.tempo)>.001;
@@ -976,10 +1010,11 @@
     $('loopSectionBtn').addEventListener('click',()=>{const s=getSection(atBar(state.pos));changeLoop(()=>{state.loopStart=s.startBar;state.loopEnd=s.endBar;state.loop=true;$('loopStart').value=state.loopStart;$('loopEnd').value=state.loopEnd;},startOf(s.startBar));toast(`${s.label} · ${s.startBar}–${s.endBar}마디를 반복해요.`);});
     for(const [id,key] of [['metronomeToggle','metronome'],['bassToggle','bass'],['countInToggle','countIn'],['autoScrollToggle','autoScroll']])$(id).addEventListener('change',e=>{
       state[key]=e.target.checked;
+      if(key==='autoScroll'){state.followPaused=false;scrollBar=-1;notifyPracticeState();}
       if(key==='bass'||key==='metronome')applyMix();
     });
     $('zoomRange').addEventListener('input',e=>{state.zoom=Number(e.target.value);$('score').style.setProperty('--score-zoom',state.zoom);document.body.classList.toggle('score-large',state.zoom>1.1);});
-    $('printBtn').addEventListener('click',()=>printScore('cards'));
+    $('printBtn').addEventListener('click',()=>printScore('full'));
     $('fullScorePrintBtn').addEventListener('click',()=>printScore('full'));
     $('fullScoreJumpBtn').addEventListener('click',()=>{pause();state.view='full';$('fullScoreSection').scrollIntoView({behavior:'smooth',block:'start'});});
     $('backToPracticeBtn').addEventListener('click',()=>{state.view='cards';document.querySelector(`.measure-card[data-bar="${atBar(state.pos)}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});});
@@ -1023,15 +1058,24 @@
     localAudio.addEventListener('ended',()=>{if(state.source==='local'&&state.playing){pause();toast('오디오 파일 재생이 끝났어요.');}});
     localAudio.addEventListener('error',()=>{if(state.source==='local'){pause();const message='이 오디오 파일을 읽지 못했어요. MP3, WAV 등 지원되는 파일을 선택해 주세요.';$('localAudioStatus').textContent=message;mixStatus(message,'error');}});
     document.addEventListener('keydown',e=>{
-      const interactive=e.target?.isContentEditable||e.target?.closest?.('input, select, textarea, button, a, audio, summary, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="textbox"], [role="slider"], [role="combobox"]');
-      if(e.code==='Space'&&!e.defaultPrevented&&!interactive){e.preventDefault();play();}
+      const interactive=isInteractiveTarget(e.target);
+      if(e.code==='Space'&&!e.defaultPrevented&&!interactive&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){e.preventDefault();play();}
+      if(!e.defaultPrevented&&!isScrollControlTarget(e.target)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))pauseFollowing();
       if(e.key==='Escape'&&state.playing)pause();
     });
+    // Only intentional input suspends following. The scroll event itself is
+    // deliberately ignored so our own smooth scroll cannot turn following off.
+    document.addEventListener('wheel',e=>{if(!e.ctrlKey&&!isScrollControlTarget(e.target)&&(Math.abs(e.deltaY||0)+Math.abs(e.deltaX||0)>0))pauseFollowing();},{passive:true});
+    let touchStart=null;
+    document.addEventListener('touchstart',e=>{const touch=e.touches?.[0];touchStart=touch&&!isScrollControlTarget(e.target)?{x:touch.clientX,y:touch.clientY}:null;},{passive:true});
+    document.addEventListener('touchmove',e=>{const touch=e.touches?.[0];if(touchStart&&touch&&Math.abs(touch.clientX-touchStart.x)+Math.abs(touch.clientY-touchStart.y)>8)pauseFollowing();},{passive:true});
+    document.addEventListener('touchend',()=>{touchStart=null;},{passive:true});
+    document.addEventListener('touchcancel',()=>{touchStart=null;},{passive:true});
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.playing)pause();});
   }
   updateSongMetadata();renderNav();renderScore();updateTempo();wire();applyMix();updateSongButton();readyMixStatus();
   for(const id of ['audioOffset','offsetEarlierBtn','offsetLaterBtn','offsetResetBtn'])if($(id))$(id).disabled=true;
   // Public deterministic data for downloaded MIDI and transparent score provenance.
-  window.BassPractice={getState:()=>({...state}),getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,
+  window.BassPractice={getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
     seekBar:n=>seek(startOf(clamp(Math.round(Number(n)||1),1,S.measures.length))),midiBytes};
 })();

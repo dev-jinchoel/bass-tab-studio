@@ -18,10 +18,15 @@ for(const match of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/
 const scripts=Array.from(html.matchAll(/<script\b[^>]*src="\.\/([^?"]+)/g),m=>m[1]);
 for(const required of ['bass-instruments.js','tab-library.js','audio-analysis.js','generator.js','app.js','full-score.js','tab-audio-capture.js','youtube-source.js'])assert.ok(scripts.includes(required),`Missing script ${required}`);
 for(const required of ['service-config.js','link-audio-source.js'])assert.ok(scripts.includes(required),`Missing link service asset ${required}`);
+for(const required of ['practice-tools.js','collection-tools.js','workspace-ui.js'])assert.ok(scripts.includes(required),`Missing practice workspace asset ${required}`);
 assert.ok(scripts.indexOf('service-config.js')<scripts.indexOf('link-audio-source.js'));
 assert.ok(scripts.indexOf('link-audio-source.js')<scripts.indexOf('generator.js'));
 assert.ok(scripts.indexOf('bass-instruments.js')<scripts.indexOf('app.js'));
 assert.ok(scripts.indexOf('tab-library.js')<scripts.indexOf('generator.js'));
+assert.ok(scripts.indexOf('app.js')<scripts.indexOf('practice-tools.js'));
+assert.ok(scripts.indexOf('generator.js')<scripts.indexOf('collection-tools.js'));
+assert.ok(scripts.indexOf('collection-tools.js')<scripts.indexOf('workspace-ui.js'));
+for(const id of ['studioTabs','studioTabPractice','studioTabCreate','studioTabLibrary','practiceView','songBuilder','savedTabs','practiceTools','collectionTools','editorTools','currentScoreLabel','workspaceActivity','mixerDisclosure'])assert.ok(ids.includes(id),`Missing workspace control: ${id}`);
 checks.push('Every referenced asset exists and resolves beneath a GitHub Pages project URL.');
 for(const name of ['audio-analysis-worker.js','audio-analysis.js','generator.js']){
   const source=fs.readFileSync(path.join(dist,name),'utf8');

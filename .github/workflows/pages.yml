@@ -26,10 +26,13 @@ jobs:
           node tools/check-multistring-analysis.cjs
           node tools/check-player.cjs
           node tools/check-song-mix.cjs
+          node tools/check-practice-workflow.cjs
+          node tools/check-workspace-ui.cjs
           node tools/check-dynamic-score.cjs
           node tools/check-multistring-player.cjs
           node tools/check-generator-controller.cjs
           node tools/check-tab-library.cjs
+          node tools/check-collection-tools.cjs
           node tools/check-tab-audio-capture.cjs
           node tools/check-youtube-source.cjs
           node tools/check-youtube-clip-playback.cjs

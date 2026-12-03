@@ -1,0 +1,37 @@
+/* Collection search and review tools follow the studio's dark / lime palette. */
+.collection-controls { display:grid; grid-template-columns:minmax(0,1fr) 9rem 10rem; gap:1rem; align-items:end; margin:1.6rem 0 1rem; }
+.collection-controls label { display:grid; gap:.5rem; font-size:.875rem; font-weight:650; color:var(--muted,#bdc9bf); }
+.collection-controls input,.collection-controls select { width:100%; min-width:0; min-height:3rem; padding:.75rem .9rem; border:1px solid var(--line,#415447); border-radius:.7rem; color:var(--text,#f1f6ed); background:var(--surface-2,#18241d); font:inherit; font-size:1rem; }
+.collection-controls select { appearance:none; padding-right:2.4rem; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23c4d1c2' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right .8rem center; }
+.collection-controls input:focus-visible,.collection-controls select:focus-visible,.collection-item:focus-visible { outline:3px solid var(--accent,#c5f06b); outline-offset:3px; }
+.collection-summary { color:var(--muted,#b7c5b8); font-size:.875rem; margin:1rem 0 .75rem; }
+.collection-list { display:grid; gap:.65rem; }
+.collection-item { width:100%; display:grid; grid-template-columns:3.25rem minmax(0,1fr) auto; align-items:center; gap:1rem; padding:1.05rem; text-align:left; font:inherit; color:var(--text,#edf4e8); background:rgba(8,17,12,.22); border:1px solid var(--line,#3b4c41); border-radius:.9rem; cursor:pointer; transition:background .15s,border-color .15s; }
+.collection-item:hover:not(:disabled) { background:rgba(197,240,107,.06); border-color:var(--accent,#c5f06b); }
+.collection-item.is-current { background:rgba(197,240,107,.065); border-color:rgba(197,240,107,.55); }
+.collection-item:disabled { cursor:wait; opacity:.65; }
+.collection-art { display:grid; place-items:center; width:3.25rem; height:3.25rem; background:rgba(197,240,107,.12); border:1px solid rgba(197,240,107,.18); border-radius:.65rem; color:var(--accent,#c5f06b); font-family:ui-monospace,monospace; font-size:1.3rem; font-weight:700; }
+.collection-copy { display:grid; gap:.4rem; min-width:0; }
+.collection-name { font-size:1rem; line-height:1.45; overflow-wrap:anywhere; }
+.collection-meta { color:var(--muted,#aebeae); font-size:.875rem; line-height:1.5; }
+.collection-badges { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.35rem; }
+.collection-badge { padding:.3rem .55rem; border-radius:.4rem; background:rgba(255,255,255,.055); color:var(--muted,#c1cdbf); font-size:.8125rem; white-space:nowrap; }
+.collection-badge.is-current { color:var(--accent,#c5f06b); background:rgba(197,240,107,.08); }
+.collection-empty { padding:2rem 1.25rem; border:1px dashed var(--line,#4b5d4c); border-radius:1rem; text-align:center; }
+.collection-empty strong { font-size:1.05rem; }
+.collection-empty p { max-width:34rem; margin:.75rem auto 1.1rem; font-size:1rem; line-height:1.7; color:var(--muted,#b8c7b9); }
+.editor-tools-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin:1rem 0 .6rem; }
+.editor-review-count { color:var(--muted,#b8c8b8); font-size:.875rem; line-height:1.6; margin-left:auto; }
+.editor-history-help { margin:.6rem 0 1rem; color:var(--muted,#b8c8b8); font-size:.875rem; line-height:1.65; }
+.editor-review-badge { display:block; width:max-content; padding:.1rem .35rem; border-radius:.25rem; background:rgba(250,190,92,.12); color:#f4ca8d; font-size:.8125rem; line-height:1.6; margin-top:.25rem; }
+.editor-table tr.needs-review { background:rgba(250,190,92,.045); }
+@media(max-width:700px) {
+  .collection-controls { grid-template-columns:1fr 1fr; gap:.75rem; }
+  .collection-search { grid-column:1/-1; }
+  .collection-item { grid-template-columns:2.8rem minmax(0,1fr); gap:.8rem; padding:.85rem; }
+  .collection-art { width:2.8rem; height:2.8rem; }
+  .collection-badges { grid-column:2; justify-content:flex-start; }
+  .editor-review-count { flex-basis:100%; margin:.2rem 0 0; }
+}
+@media(prefers-reduced-motion:reduce) { .collection-item { transition:none; } }
+@media print { #collectionTools,#editorTools { display:none!important; } }

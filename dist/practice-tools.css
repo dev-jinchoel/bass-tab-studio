@@ -1,0 +1,31 @@
+.practice-tools{margin:20px 0 22px;padding:20px 22px;border:1px solid #40554a;border-radius:14px;background:#1c2a24;color:#e7eee6;scroll-margin-top:260px}
+.practice-tools-row{display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap}
+.practice-tool-group{min-width:0}
+.practice-tool-label{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:9px;font-size:.875rem;color:#cbd9cb}
+.practice-tool-label>span:first-child{font-weight:700}
+.practice-tool-label>span:last-child{font-family:'IBM Plex Mono',monospace;color:#b7c8ac;white-space:nowrap}
+.practice-tool-buttons{display:flex;gap:7px;flex-wrap:wrap}
+.practice-tools button{min-height:44px;border:1px solid #52664c;border-radius:8px;padding:10px 14px;background:#26372b;color:#ecf4e7;font-size:.9375rem;font-weight:600;line-height:1.4}
+.practice-tools button:hover:not(:disabled){border-color:#bde780;background:#30472e}
+.practice-tools button[aria-pressed=true]{background:#c5f06b;color:#1b2b16;border-color:#c5f06b}
+.practice-tools .practice-tool-subtle{background:transparent;color:#c7d5c4}
+.practice-speed-group{margin-left:auto}
+.practice-speed-group .practice-tool-buttons>button{min-width:62px;flex:1}
+.practice-tools .practice-focus-button{background:transparent;border-color:#7c935f;color:#d7efb6;min-width:112px}
+.practice-tools .practice-focus-button[aria-pressed=true]{background:#c5f06b;color:#1b2b16}
+.practice-tools-caption{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:14px;font-size:.875rem;line-height:1.7;color:#b6c7b7}
+.practice-tools-caption>span{white-space:nowrap;color:#a3b7a7}
+.practice-tempo-help{margin-top:8px;color:#b6c7b7;font-size:.875rem;line-height:1.7}
+.practice-follow-notice{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-top:16px;padding:13px 15px;background:#31432c;border:1px solid #6b8752;border-radius:9px;font-size:.875rem;line-height:1.7;color:#e3efcf}
+.practice-follow-notice button{flex-shrink:0;background:#c5f06b;color:#1b2b16;border-color:#c5f06b}
+.practice-jumps .practice-context-action{border-color:#779254;color:#d6f3b1}
+@media screen{
+  body.practice-focus .section-sidebar,body.practice-focus #practiceSettings,body.practice-focus #songBuilder,body.practice-focus #savedTabs,body.practice-focus #songMixer,body.practice-focus #techniqueGuide,body.practice-focus .help-card,body.practice-focus .sources-card{display:none!important}
+  body.practice-focus .app-shell{grid-template-columns:minmax(0,1fr);max-width:1380px}
+  body.practice-focus .workbench{grid-template-columns:minmax(0,1fr)}
+  body.practice-focus .workspace{width:100%;min-width:0}
+  body.practice-focus .score-paper{box-shadow:0 10px 38px #0002}
+}
+@media(max-width:1080px){.practice-tools-row{gap:18px}.practice-tool-group:first-child{flex:1}.practice-speed-group{margin-left:0}.practice-tools-caption{flex-wrap:wrap;gap:4px}}
+@media(max-width:600px){.practice-tools{padding:17px 15px;margin:16px 0}.practice-tools-row{gap:16px}.practice-tool-group:first-child{flex-basis:100%}.practice-tool-buttons>button{flex:1;padding:10px 9px;min-height:46px}.practice-speed-group{flex:1}.practice-tools .practice-focus-button{min-height:46px;padding:10px 11px}.practice-tool-label{gap:10px}.practice-tools-caption>span{display:none}.practice-follow-notice{align-items:stretch;flex-direction:column;gap:10px;padding:13px}.practice-follow-notice button{width:100%}.practice-speed-group .practice-tool-buttons>button{min-width:48px;padding:10px 8px}}
+@media print{.practice-tools,.practice-context-action{display:none!important}}
