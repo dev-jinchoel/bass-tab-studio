@@ -1,6 +1,6 @@
 'use strict';
-importScripts('./bass-instruments.js?v=20261201-fullrange');
-importScripts('./audio-analysis.js?v=20261201-fullrange');
+importScripts('./bass-instruments.js?v=20261204-studio2');
+importScripts('./audio-analysis.js?v=20261204-studio2');
 self.onmessage=function(event){
   const data=event.data||{},id=data.id;
   if(data.type!=='analyze')return;

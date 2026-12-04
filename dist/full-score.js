@@ -216,7 +216,7 @@
       rows.forEach((row,i)=>{svg+=renderSystem(S,row,level,barsPerSystem,page*systemsPerPage+i,SYSTEM_TOP+i*systemGap,guides);});
       if(guides)svg+=text(500,1289,'추천 운지: LH 0 개방현 · 1 검지 · 2 중지 · 3 약지 · 4 새끼 / RH i 검지 · m 중지 · T 슬랩 · P 팝 / ↗ 손 이동','class="fs-footer" text-anchor="middle"');
       svg+=text(500,1312,'리듬: 겹기둥은 2분음표 · 기둥 없음은 온음표 · 점은 길이의 절반 추가 · ×는 뮤트음','class="fs-footer" text-anchor="middle"');
-      svg+=text(500,1336,S.kind==='automatic_low_register_draft'?'자동 저음 분석 초안 · 운지와 연주법은 연습용 제안이며 원곡 기법의 자동 판별이 아닙니다.':'코드 흐름에 맞춰 새로 쓴 연습용 반주 편곡 · 원곡 베이스의 완전 채보가 아닙니다.','class="fs-footer" text-anchor="middle"');
+      svg+=text(500,1336,S.provenance?.sessionKind?'베이스 분리 채보 · 상급은 감지한 리듬, 초급과 중급은 연습용 편곡 · 음높이와 리듬은 원음으로 확인하세요.':S.kind==='automatic_low_register_draft'?'자동 저음 분석 초안 · 운지와 연주법은 연습용 제안이며 원곡 기법의 자동 판별이 아닙니다.':'코드 흐름에 맞춰 새로 쓴 연습용 반주 편곡 · 원곡 베이스의 완전 채보가 아닙니다.','class="fs-footer" text-anchor="middle"');
       svg+=text(STAFF_LEFT,1371,fitText([S.artist,S.originalTitle||S.title].filter(Boolean).join(' / '),104),'class="fs-footer"');
       svg+=text(STAFF_RIGHT,1371,`${page+1} / ${pageCount}`,'class="fs-footer" text-anchor="end"');
       svg+='</svg>';

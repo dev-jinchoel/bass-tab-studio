@@ -42,7 +42,7 @@
     }
     return out;
   }
-  function periodicPitch(buffer,start,length,minimumLag,maximumLag,correlations,instrument){
+  function periodicPitch(buffer,start,length,minimumLag,maximumLag,correlations,instrument,rate=TARGET_RATE){
     let total=0;for(let i=0;i<length;i++){const v=buffer[start+i]||0;total+=v*v;}
     if(total<1e-10)return null;
     let best=0;
@@ -75,9 +75,36 @@
     const left=correlations[chosen-1],mid=correlations[chosen],right=correlations[chosen+1];
     const denominator=left-2*mid+right;
     const refined=chosen+(Math.abs(denominator)>1e-10?clamp(.5*(left-right)/denominator,-.5,.5):0);
-    const frequency=TARGET_RATE/refined,midiFloat=69+12*Math.log2(frequency/440),midi=Math.round(midiFloat);
+    const frequency=rate/refined,midiFloat=69+12*Math.log2(frequency/440),midi=Math.round(midiFloat);
     if(midi<instrument.minMidi||midi>instrument.maxMidi||Math.abs(midiFloat-midi)>.48)return null;
     return {midi,midiFloat,confidence:clamp(peakHeight(chosen),0,1)};
+  }
+  // Compare the ordinary pitch detector with a narrow low-register view in a mix.
+  // Decimation follows four low-pass stages. Require a component at the proposed
+  // fundamental in the original signal before accepting an alternate period.
+  function bassBand(pcm) {
+    const decimation=4, gain=1-Math.exp(-2*Math.PI*125/TARGET_RATE);
+    const band=new Float32Array(Math.ceil(pcm.length/decimation));
+    let a=0,b=0,c=0,d=0;
+    for(let i=0;i<pcm.length;i++){
+      a+=gain*(pcm[i]-a); b+=gain*(a-b);
+      c+=gain*(b-c); d+=gain*(c-d);
+      if(i%decimation===0)band[i/decimation]=d;
+    }
+    return band;
+  }
+  function fundamentalShare(pcm,start,length,midi){
+    const frequency=440*2**((midi-69)/12);
+    const angular=2*Math.PI*frequency/TARGET_RATE;
+    const coefficient=2*Math.cos(angular);
+    let previous=0,older=0,energy=0;
+    for(let i=0;i<length;i++){
+      const sample=pcm[start+i];
+      const current=sample+coefficient*previous-older;
+      older=previous;previous=current;energy+=sample*sample;
+    }
+    const power=previous*previous+older*older-coefficient*previous*older;
+    return 2*power/(length*energy+1e-18);
   }
   function estimateTempo(envelope,onsets){
     const flux=new Float64Array(envelope.length);
@@ -138,10 +165,24 @@
     // to bass periods would falsely accept octave multiples of high notes.
     const minLag=Math.floor(TARGET_RATE/1300),maxLag=Math.ceil(TARGET_RATE/20);
     const correlations=new Float64Array(maxLag+3),frames=[];
-    let voiced=0,sumConfidence=0;
+    const low=mode==='mixed'?bassBand(pcm):null;
+    const lowCorrelations=new Float64Array(106);
+    let voiced=0,sumConfidence=0,lowBandFrames=0;
     for(let f=0;f<count;f++){
       const center=f*HOP,begin=Math.max(0,center-FRAME/2),length=Math.min(FRAME,pcm.length-begin),rms=envelope[f];
-      const pitch=rms>rmsGate?periodicPitch(pcm,begin,length,minLag,maxLag,correlations,instrument):null;
+      let pitch=rms>rmsGate?periodicPitch(pcm,begin,length,minLag,maxLag,correlations,instrument):null;
+      if(low&&rms>rmsGate){
+        const start=Math.floor(begin/4), size=Math.min(Math.floor(length/4),low.length-start);
+        if(size>=192){
+          const candidate=periodicPitch(low,start,size,4,100,lowCorrelations,instrument,TARGET_RATE/4);
+          if(candidate&&candidate.midi<=49&&candidate.confidence>=.94&&candidate.midi!==pitch?.midi&&
+            fundamentalShare(pcm,begin,length,candidate.midi)>=.065&&
+            (!pitch||pitch.confidence<.91||candidate.midi<pitch.midi||fundamentalShare(pcm,begin,length,pitch.midi)<.045)){
+            pitch={...candidate,confidence:Math.min(.965,candidate.confidence)};
+            lowBandFrames++;
+          }
+        }
+      }
       const accepted=pitch&&pitch.confidence>=(mode==='bass'?.82:.91);
       frames.push({time:center/TARGET_RATE,rms,midi:accepted?pitch.midi:null,confidence:accepted?pitch.confidence:0});
       if(accepted){voiced++;sumConfidence+=pitch.confidence;}
@@ -195,8 +236,8 @@
     if(!usable.length)warnings.push('뚜렷한 저음의 음높이를 검출하지 못했어요.');
     if(onProgress)onProgress(.84,'검출한 음을 연습용 박자에 정리하고 있어요');
     const activeFrames=frames.filter(f=>f.rms>rmsGate).length;
-    return {version:2,method:'bass-periodicity-multistring-v2.1',events:usable,duration,bpm,firstDownbeat,tempoConfidence:tempo.confidence,meter:meterOf(options.meter),mode,stringCount:instrument.stringCount,
-      diagnostics:{analyzedFrames:count,voicedFrames:voiced,voicedFrameRatio:voiced?voiced/count:0,activeLowBandFrames:activeFrames,unpitchedActiveFrameRatio:activeFrames?Math.max(0,(activeFrames-voiced)/activeFrames):0,meanPeriodicity:voiced?sumConfidence/voiced:0,detectedEvents:usable.length,uncertainEvents:usable.filter(e=>e.confidence<.92).length,uncertainEventRatio:usable.length?usable.filter(e=>e.confidence<.92).length/usable.length:0,peakLowBandRms:peak,analysisLevelRms:analysisLevel,lowBandGateRms:rmsGate,silent:peak<1e-5,halfTimeAmbiguous:tempo.halfTimeAmbiguous,bpmSource:finite(options.bpm)?'manual':'estimated',downbeatSource:finite(options.firstDownbeat)?'manual':'first_detected_attack',pitchRange:[instrument.minMidi,instrument.maxMidi],timingResolutionSeconds:HOP/TARGET_RATE,warnings},
+    return {version:2,method:'bass-periodicity-multiband-v3',events:usable,duration,bpm,firstDownbeat,tempoConfidence:tempo.confidence,meter:meterOf(options.meter),mode,stringCount:instrument.stringCount,
+      diagnostics:{lowBandFrames,analyzedFrames:count,voicedFrames:voiced,voicedFrameRatio:voiced?voiced/count:0,activeLowBandFrames:activeFrames,unpitchedActiveFrameRatio:activeFrames?Math.max(0,(activeFrames-voiced)/activeFrames):0,meanPeriodicity:voiced?sumConfidence/voiced:0,detectedEvents:usable.length,uncertainEvents:usable.filter(e=>e.confidence<.92).length,uncertainEventRatio:usable.length?usable.filter(e=>e.confidence<.92).length/usable.length:0,peakLowBandRms:peak,analysisLevelRms:analysisLevel,lowBandGateRms:rmsGate,silent:peak<1e-5,halfTimeAmbiguous:tempo.halfTimeAmbiguous,bpmSource:finite(options.bpm)?'manual':'estimated',downbeatSource:finite(options.firstDownbeat)?'manual':'first_detected_attack',pitchRange:[instrument.minMidi,instrument.maxMidi],timingResolutionSeconds:HOP/TARGET_RATE,warnings},
       provenance:{description:'브라우저에서 저음의 주기성과 공격점을 계산한 자동 초안. 베이스 음원 분리 또는 신경망 채보 모델이 아닙니다.',confidenceMeaning:'confidence는 주기성 지표이며, 음정 정확도나 베이스 악기 식별 확률이 아닙니다.'}};
   }
   function fingering(midi,previous,instrument){

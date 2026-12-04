@@ -21,7 +21,7 @@
   let beatSec = 60 / S.bpm;
   let scoreEnd = S.firstDownbeat + S.measures.length * beatsPerBar * beatSec;
   const startOf = n => S.firstDownbeat + (n - 1) * beatsPerBar * beatSec;
-  const atBar = t => clamp(Math.floor((t-S.firstDownbeat)/(beatSec*beatsPerBar))+1,1,S.measures.length);
+  const atBar = t => clamp(Math.floor((t-S.firstDownbeat)/(beatSec*beatsPerBar)+1e-9)+1,1,S.measures.length);
   let prefs = {};
   try { prefs = JSON.parse(localStorage.getItem('sanpo-bass-preferences-v1') || '{}'); } catch (_) {}
   const savedNumber=(value,fallback,min,max)=>Number.isFinite(Number(value))&&value!==null?clamp(Number(value),min,max):fallback;
@@ -115,7 +115,7 @@
   function updateSongMetadata() {
     const set=(id,value)=>{if($(id))$(id).textContent=value;};
     const sample=isSampleScore();
-    const notice=sample?'코드 진행을 바탕으로 새로 쓴 연습용 베이스 반주입니다. 원곡 베이스의 완전 채보가 아닙니다.':'음원의 낮은 음역을 추정한 자동 타브 초안입니다. 원곡과 비교해 음높이·박자·운지를 확인하고 수정해 주세요.';
+    const notice=typeof S.provenance?.sessionNote==='string'?S.provenance.sessionNote.slice(0,450).replace(/\d현 표준 튜닝/,S.tuning.length+'현 표준 튜닝'):sample?'코드 진행을 바탕으로 새로 쓴 연습용 베이스 반주입니다. 원곡 베이스의 완전 채보가 아닙니다.':'음원의 낮은 음역을 추정한 자동 타브 초안입니다. 원곡과 비교해 음높이·박자·운지를 확인하고 수정해 주세요.';
     set('songTitle',S.title);set('songOriginalTitle',S.originalTitle||'');set('songArtist',S.artist||'내 음원');
     if($('songArtistSeparator'))$('songArtistSeparator').hidden=!S.originalTitle;
     if($('songArtist'))$('songArtist').lang=sample?'ja':'ko';
@@ -126,8 +126,8 @@
       $('tuningDiagram').innerHTML=stringNames().map((name,i)=>`<span>${name}<small>${S.tuning.length-i}번 줄</small></span>`).join('');
       $('tuningDiagram').setAttribute('aria-label',`${S.tuning.length}현 표준 튜닝 ${tuningNames().join(' ')}`);
     }
-    set('songKind',sample?'곡에 맞춘 연습용 편곡':'음원에서 만든 자동 타브 초안');
-    set('scoreProvenance',notice);set('scoreComposer',sample?'作曲 · いよわ':'자동 저음 분석 · 확인 후 연주');
+    set('songKind',S.provenance?.sessionKind?String(S.provenance.sessionKind).slice(0,75):sample?'곡에 맞춘 연습용 편곡':'음원에서 만든 자동 타브 초안');
+    set('scoreProvenance',notice);set('scoreComposer',S.provenance?.sessionKind?'원곡 대조용 초안':sample?'作曲 · いよわ':'자동 저음 분석 · 확인 후 연주');
     set('printMeta',`${S.title}${S.artist?' / '+S.artist:''}\n${S.tuning.length}현 베이스 ${tuningNames().join('–')} · ${meter[0]}/${meter[1]} · ♩ = ${S.bpm} · ${S.measures.length}마디\n${notice}\n운지·연주법 표시는 연습을 위한 제안입니다.`);
     set('currentTechniqueHint','왼손·오른손 표시는 연습을 위한 제안이며, 원곡 연주 기법을 자동 판별한 결과는 아니에요.');
     set('introRestHint',sample?'처음 네 마디는 베이스가 쉽니다.':'확신하기 어려운 구간은 쉼표로 남아 있을 수 있어요.');

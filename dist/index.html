@@ -3,30 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#15191c">
+  <meta name="theme-color" content="#151823">
   <meta name="description" content="4현·5현·6현 베이스를 위한 음원 분석과 타브 제작. 저장한 악보, 추천 운지, 마디별 연습과 전체 악보를 한곳에서.">
   <title>베이스 연습실 · 내 곡으로 타브 만들기</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c5f06b'/%3E%3Cpath d='M19 17v30m9-30v30m9-30v30m9-30v30M15 25h36M15 39h36' stroke='%2315191c' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=20261204-remake">
-  <link rel="stylesheet" href="./generator.css?v=20261204-remake">
-  <link rel="stylesheet" href="./studio.css?v=20261204-remake">
-  <link rel="stylesheet" href="./practice-tools.css?v=20261204-remake">
-  <link rel="stylesheet" href="./collection-tools.css?v=20261204-remake">
-  <link rel="stylesheet" href="./workspace-ui.css?v=20261204-remake">
-  <script src="./bass-instruments.js?v=20261204-remake" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261204-studio2">
+  <link rel="stylesheet" href="./generator.css?v=20261204-studio2">
+  <link rel="stylesheet" href="./studio.css?v=20261204-studio2">
+  <link rel="stylesheet" href="./practice-tools.css?v=20261204-studio2">
+  <link rel="stylesheet" href="./collection-tools.css?v=20261204-studio2">
+  <link rel="stylesheet" href="./workspace-ui.css?v=20261204-studio2">
+  <script src="./bass-instruments.js?v=20261204-studio2" defer></script>
   <script src="./score-data.js" defer></script>
-  <script src="./full-score.js?v=20261204-remake" defer></script>
-  <script src="./app.js?v=20261204-remake" defer></script>
-  <script src="./audio-analysis.js?v=20261204-remake" defer></script>
-  <script src="./tab-library.js?v=20261204-remake" defer></script>
-  <script src="./tab-audio-capture.js?v=20261204-remake" defer></script>
-  <script src="./youtube-source.js?v=20261204-remake" defer></script>
-  <script src="./service-config.js?v=20261204-remake" defer></script>
-  <script src="./link-audio-source.js?v=20261204-remake" defer></script>
-  <script src="./generator.js?v=20261204-remake" defer></script>
-  <script src="./practice-tools.js?v=20261204-remake" defer></script>
-  <script src="./collection-tools.js?v=20261204-remake" defer></script>
-  <script src="./workspace-ui.js?v=20261204-remake" defer></script>
+  <script src="./full-score.js?v=20261204-studio2" defer></script>
+  <script src="./app.js?v=20261204-studio2" defer></script>
+  <script src="./audio-analysis.js?v=20261204-studio2" defer></script>
+  <script src="./tab-library.js?v=20261204-studio2" defer></script>
+  <script src="./tab-audio-capture.js?v=20261204-studio2" defer></script>
+  <script src="./youtube-source.js?v=20261204-studio2" defer></script>
+  <script src="./service-config.js?v=20261204-studio2" defer></script>
+  <script src="./link-audio-source.js?v=20261204-studio2" defer></script>
+  <script src="./studio-catalog.js?v=20261204-studio2" defer></script>
+  <script src="./generator.js?v=20261204-studio2" defer></script>
+  <script src="./practice-tools.js?v=20261204-studio2" defer></script>
+  <script src="./collection-tools.js?v=20261204-studio2" defer></script>
+  <script src="./workspace-ui.js?v=20261204-studio2" defer></script>
+  <link rel="stylesheet" href="./session.css?v=20261204-studio2">
+  <script src="./session.js?v=20261204-studio2" defer></script>
 </head>
 <body data-workspace-view="practice" data-score-view="cards">
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -45,7 +48,7 @@
   <header id="studioTop" class="topbar">
     <a class="brand" href="#score" data-open-workspace="practice" aria-label="베이스 연습실로">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span>베이스 연습실<span class="brand-sub">YOUR BASS ROOM</span></span>
+      <span>베이스 연습실<span class="brand-sub">BASSROOM / 02</span></span>
     </a>
     <nav id="studioTabs" class="studio-tabs" role="tablist" aria-label="작업 공간">
       <button id="studioTabPractice" role="tab" aria-selected="true" aria-controls="practiceView" type="button">연습실</button>
@@ -68,7 +71,7 @@
 
   <div class="app-shell">
     <aside id="sectionSidebar" class="section-sidebar" aria-label="연습 구간">
-      <div class="sidebar-heading"><span class="eyebrow">SONG STRUCTURE</span><h2>어디부터 칠까?</h2></div>
+      <div class="sidebar-heading"><span class="side-rule"></span><h2>곡 구간</h2></div>
       <nav id="sectionList" aria-label="곡 구간 선택"></nav>
       <div class="sidebar-foot">
         <p class="small-label">오늘의 연습 포인트</p>
@@ -80,7 +83,6 @@
 
     <main class="workspace">
       <section id="practiceView" class="workspace-pane" role="tabpanel" aria-labelledby="studioTabPractice" tabindex="-1">
-      <div class="workspace-intro"><div><p class="eyebrow">MAKE IT YOUR OWN</p><p>한 마디를 익히고, 한 곡을 완성해요.</p></div><p>마디를 누르면 그곳부터 연습할 수 있어요.</p></div>
       <p id="scorePendingNotice" class="score-pending-notice" role="status" hidden>새 곡을 만들고 있어요. 아래에는 이전 악보가 표시되며, 분석이 끝나면 새 악보로 바뀝니다.</p>
       <section class="song-heading" aria-labelledby="songTitle">
         <div>
@@ -88,9 +90,21 @@
           <h1 id="songTitle">산책의 방해</h1>
           <p class="song-artist"><span id="songOriginalTitle" lang="ja">散歩の邪魔</span><span id="songArtistSeparator" class="separator">/</span><span id="songArtist" lang="ja">いよわ feat. 春日部つむぎ</span></p>
         </div>
-        <div class="song-specs"><span><b id="songStringCount">4</b>현</span><span><b id="songMeter">4/4</b>박자</span><span><b id="songBpm">92</b>기준 BPM</span></div>
+        <div class="song-specs"><label class="session-strings">내 베이스<select id="sessionStrings" aria-label="현재 악보의 베이스 현 수"><option value="4">4현</option><option value="5">5현</option><option value="6">6현</option></select></label><span><b id="songStringCount">4</b>현</span><span><b id="songMeter">4/4</b>박자</span><span><b id="songBpm">92</b>기준 BPM</span></div>
       </section>
 
+      <section class="desk-score" aria-label="두 마디 연습 악보">
+        <div class="desk-score-head"><div><span id="deskSection"></span><h2 id="deskTitle">연주할 마디</h2></div>
+          <button class="desk-start" type="button" id="deskStart">여기서 재생</button></div>
+        <div class="desk-bars" id="deskBars"></div>
+      </section>
+      <section class="session-map" aria-label="곡의 음높이 지도">
+        <div class="map-heading"><h2>곡 한눈에 보기</h2><span id="mapReadout"></span></div>
+        <div id="mapTrack" class="map-track"><canvas id="noteMap" aria-hidden="true"></canvas><span id="mapLoop"></span><span id="mapHead"></span><input id="mapSeek" type="range" min="1" max="66" value="1" step="1" aria-label="음높이 지도에서 마디 선택"></div>
+        <div class="map-axis"><span>1마디</span><span id="mapHint">음을 누르면 해당 마디로 이동해요</span><span id="mapEnd"></span></div>
+        <div class="map-actions"><button type="button" id="firstNoteBtn">첫 연주음</button><button type="button" id="setLoopA">A 시작 지정</button><button type="button" id="setLoopB">B 끝 지정</button><button type="button" id="markLoop">구간 저장</button><button type="button" id="mapLoopOff" hidden>반복 끄기</button><span id="mapFeedback" role="status"></span></div>
+        <div id="myLoops" class="saved-loops" aria-label="저장한 연습 구간"></div>
+      </section>
       <div id="levelTabs" class="level-tabs" role="group" aria-label="연주 난이도">
         <button class="level-tab active" data-level="beginner" aria-pressed="true"><span class="level-name">초급</span><span class="level-hint">쉬운 리듬부터 차근차근</span><span class="level-indicator" aria-hidden="true"></span></button>
         <button class="level-tab" data-level="intermediate" aria-pressed="false"><span class="level-name">중급</span><span class="level-hint">리듬과 움직임을 더해서</span><span class="level-indicator" aria-hidden="true"></span></button>
@@ -117,12 +131,12 @@
           <div class="tempo-control"><div class="range-label"><label for="tempoRange">연습 속도</label><span><output id="tempoValue" for="tempoRange">92</output> <span class="unit">BPM</span><span id="speedValue" class="speed-tag">100%</span></span></div><input id="tempoRange" type="range" min="40" max="184" step="1" value="92" aria-label="연습 템포"></div>
         </div>
         <div class="timeline"><input id="progressRange" type="range" min="0" max="100" step="0.01" value="0" aria-label="곡 재생 위치"><span id="progressText">0:00 / 0:00</span></div>
-        <div class="transport-volume" role="group" aria-label="재생 바 음량 조절">
+        <details class="desk-mix"><summary>연습 음량</summary><div class="transport-volume" role="group" aria-label="재생 바 음량 조절">
           <div class="transport-volume-channel"><label for="barSongVolume">원곡 <output id="barSongVolumeValue" for="barSongVolume">60%</output></label><input id="barSongVolume" type="range" min="0" max="100" step="1" value="60" aria-label="재생 바 원곡 음량" disabled></div>
           <div class="transport-volume-channel"><label for="barGuideVolume">베이스 가이드 <output id="barGuideVolumeValue" for="barGuideVolume">80%</output></label><input id="barGuideVolume" type="range" min="0" max="100" step="1" value="80" aria-label="재생 바 베이스 가이드 음량"></div>
           <div class="transport-volume-channel"><label for="barClickVolume">메트로놈 <output id="barClickVolumeValue" for="barClickVolume">35%</output></label><input id="barClickVolume" type="range" min="0" max="100" step="1" value="35" aria-label="재생 바 메트로놈 음량"></div>
         </div>
-        <nav class="practice-jumps" aria-label="연습 화면 이동"><button id="currentBarBtn" type="button">현재 마디로</button><button id="songSettingsBtn" type="button">원곡 · 음량</button><button id="settingsBtn" type="button">반복 · 설정</button></nav>
+        </details><nav class="practice-jumps" aria-label="연습 화면 이동"><button id="sessionPlayMix" type="button">원곡과 합주</button><button id="currentBarBtn" type="button">현재 마디로</button><button id="songSettingsBtn" type="button">원곡 · 음량</button><button id="settingsBtn" type="button">반복 · 설정</button></nav>
       </section>
 
       <details id="mixerDisclosure" class="mixer-disclosure">
@@ -153,13 +167,13 @@
       </section>
       </details>
 
-      <div id="practiceTools"></div>
+      <details class="quick-presets"><summary>빠른 반복 · 속도 · 집중 보기</summary><div id="practiceTools"></div></details>
         <details id="noteEditor" class="note-editor" hidden><summary>감지된 음 수정하기</summary><div class="editor-selectors"><label for="editorLevel">난이도<select id="editorLevel"><option value="beginner">초급</option><option value="intermediate">중급</option><option value="advanced">상급</option></select></label><label for="editorBar">마디<select id="editorBar"></select></label><button id="listenEditorBarBtn" class="button button-quiet" type="button">이 마디로 이동</button></div><div id="editorTools"></div><p class="builder-help">줄·프렛·쉼표·손가락·연주법을 고친 뒤 적용하세요. 선택한 난이도의 이 마디만 수정합니다.</p><div class="editor-table-scroll"><table class="editor-table"><thead><tr><th scope="col">위치</th><th scope="col">종류</th><th scope="col">줄</th><th scope="col">프렛</th><th scope="col">왼손</th><th scope="col">연주법</th><th scope="col">길이</th></tr></thead><tbody id="editorNotes"></tbody></table></div><div class="result-actions"><button id="saveMeasureBtn" class="button button-outline" type="button">이 마디 수정 적용</button><span id="editorStatus" role="status"></span></div></details>
 
       <div class="workbench">
         <div class="score-column">
           <section class="score-paper" aria-label="베이스 타브 악보">
-            <header class="score-heading"><div><p class="score-eyebrow">PLAY AT YOUR OWN PACE</p><h2 id="levelTitle">초급 · 루트음 중심</h2><p id="levelDescription">코드가 바뀌는 곳을 듣고, 한 음씩 안정적으로 이어가세요.</p></div><button id="fullscreenBtn" class="icon-button paper-button" aria-label="악보 전체 화면" title="전체 화면"><svg class="icon"><use href="#i-expand"/></svg></button></header>
+            <header class="score-heading"><div><p class="score-eyebrow">TAB SCORE</p><h2 id="levelTitle">초급 · 루트음 중심</h2><p id="levelDescription">코드가 바뀌는 곳을 듣고, 한 음씩 안정적으로 이어가세요.</p></div><button id="fullscreenBtn" class="icon-button paper-button" aria-label="악보 전체 화면" title="전체 화면"><svg class="icon"><use href="#i-expand"/></svg></button></header>
             <div id="printMeta" class="print-meta">산책의 방해 / 散歩の邪魔 — いよわ feat. 春日部つむぎ<br>4현 베이스 E1–A1–D2–G2 · 4/4 · 기준 92 BPM · 66마디<br>코드 흐름에 맞춰 새로 만든 반주 편곡이며, 원곡 베이스의 완전 채보가 아닙니다.</div>
             <div class="score-subheading"><div id="difficultyFacts" class="difficulty-facts"><span>4현 표준 튜닝</span><span>큰 숫자의 TAB</span></div><label class="zoom-control" for="zoomRange"><span>악보 크기</span><input id="zoomRange" type="range" min="0.85" max="1.3" step="0.05" value="1" aria-label="악보 확대 비율"></label></div>
             <div id="score" class="score-grid" aria-live="off"><p class="loading-score">악보를 준비하고 있어요.</p></div>
@@ -205,7 +219,9 @@
       </section>
 
       <section id="songBuilder" class="song-builder" role="tabpanel" aria-labelledby="studioTabCreate" tabindex="-1" hidden>
-        <header class="builder-heading"><div><p class="eyebrow">FROM YOUR AUDIO TO BASS TAB</p><h2 id="builderTitle">내 곡으로 타브 만들기</h2><p>유튜브 링크나 음원 파일로, 내 난이도의 타브를 만드세요.</p></div><span class="builder-badge">자동 분석 초안</span></header>
+        <header class="builder-heading"><div><h2 id="builderTitle">내 곡으로 타브 만들기</h2><p>유튜브 링크나 음원 파일로, 내 난이도의 타브를 만드세요.</p></div><span class="builder-badge">자동 분석 초안</span></header>
+        <div class="builder-fields lead-url"><label for="generatorYoutube">유튜브 링크 <span id="youtubeInputLabel" class="optional">분석할 영상 주소</span><input id="generatorYoutube" type="url" maxlength="600" placeholder="https://youtu.be/…" autocomplete="off" inputmode="url" aria-describedby="youtubeInputHelp"></label><p id="youtubeInputHelp" class="builder-help">파일 없이 전체 곡을 만들어요. 소리 공유를 허용하면 처음부터 끝까지 받아 자동 분석합니다. 곡 길이만큼 재생 시간이 필요해요.</p></div>
+        <div id="knownLink" class="known-link" hidden><span id="knownLinkText"></span><button type="button" id="knownLinkOpen" class="button button-play">저장된 전체 타브 열기</button></div>
         <div class="source-choice" role="group" aria-label="타브를 만들 소리 선택">
           <button id="youtubeSourceBtn" class="source-choice-button" type="button" aria-pressed="true">유튜브 링크로 만들기<span>전체 곡 또는 원하는 구간</span></button>
           <button id="fileSourceBtn" class="source-choice-button" type="button" aria-pressed="false">음원 파일로 만들기<span>MP3·WAV 등 · 기기에서 분석</span></button>
@@ -217,7 +233,7 @@
         <div class="builder-inputs">
           <div id="youtubeSourceIntro" class="youtube-source-intro"><span class="drop-icon" aria-hidden="true">♫</span><h3 id="youtubeSourceHeading">탭 소리로 전체 곡 만들기</h3><p id="youtubeSourceDescription">소리 공유 후 처음부터 재생하고 자동으로 분석해요.</p><p id="youtubeSourceMeta" class="builder-help">PC Chrome·Edge · 탭 오디오 공유 승인 필요 · 한 번에 최대 8분</p></div>
           <div id="audioDropZone" class="audio-drop-zone" hidden><span class="drop-icon" aria-hidden="true">♫</span><label for="generatorAudioInput">분석할 음원 파일<span>MP3 · WAV · M4A · OGG · FLAC</span></label><input id="generatorAudioInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac"><p id="generatorFileInfo">파일을 선택하거나 이곳에 놓아주세요. 최대 80 MB · 8분</p></div>
-          <div class="builder-fields"><label for="generatorTitle">곡 이름<input id="generatorTitle" type="text" maxlength="80" placeholder="비우면 영상 제목이나 파일 이름으로 입력돼요"></label><label for="generatorYoutube">유튜브 링크 <span id="youtubeInputLabel" class="optional">분석할 영상 주소</span><input id="generatorYoutube" type="url" maxlength="600" placeholder="https://youtu.be/…" autocomplete="off" inputmode="url" aria-describedby="youtubeInputHelp"></label><p id="youtubeInputHelp" class="builder-help">파일 없이 전체 곡을 만들어요. 소리 공유를 허용하면 처음부터 끝까지 받아 자동 분석합니다. 곡 길이만큼 재생 시간이 필요해요.</p></div>
+          <div class="builder-fields"><label for="generatorTitle">곡 이름<input id="generatorTitle" type="text" maxlength="80" placeholder="비우면 영상 제목이나 파일 이름으로 입력돼요"></label></div>
         </div>
         <div id="youtubeRangeSetup" class="youtube-range-setup">
           <div class="capture-range-heading"><h3>어느 부분을 만들까요?</h3><span>기본은 전체 곡</span></div>
@@ -265,8 +281,13 @@
       </section>
 
       <section id="savedTabs" class="saved-tabs" role="tabpanel" aria-labelledby="studioTabLibrary" tabindex="-1" hidden>
-        <header class="saved-tabs-heading"><div><p class="eyebrow">MY TAB COLLECTION</p><h2 id="savedTabsTitle">저장된 타브 악보 <span id="libraryCount" class="library-count">0곡</span></h2></div><span class="storage-badge">이 브라우저에 저장</span></header>
-        <div id="collectionTools"></div>
+        <header class="saved-tabs-heading"><div><h2 id="savedTabsTitle">저장된 타브 악보 <span id="libraryCount" class="library-count">0곡</span></h2></div><span class="storage-badge">이 브라우저에 저장</span></header>
+        <h3 class="shelf-title">연습 곡집</h3>
+        <div id="repertoire" class="repertoire">
+          <article class="library-release"><span class="record-art iw" aria-hidden="true"></span><div><small>いよわ feat. 春日部つむぎ</small><h4>산책의 방해</h4><p id="iwStatus">공식 반주 분석 · 5현</p></div><button type="button" class="button button-outline" data-track="iw">악보 열기</button></article>
+          <article class="library-release"><span class="record-art su" aria-hidden="true"></span><div><small>래오 feat. 시유</small><h4>전부 내 계획대로</h4><p id="suStatus">5현 · 145 BPM · 제공 음원에서 베이스 분리</p></div><button type="button" class="button button-outline" data-track="su">악보 열기</button></article>
+        </div><p id="catalogStatus" role="status" class="library-status"></p>
+        <h3 class="shelf-title">내가 저장한 악보</h3><div id="collectionTools"></div>
 
         <div class="saved-tab-save"><label for="savedTabName">보관할 이름<input id="savedTabName" type="text" maxlength="100" placeholder="현재 악보의 이름"></label><button id="saveTabBtn" class="button button-play" type="button">현재 악보 저장</button><button id="saveTabCopyBtn" class="button button-quiet" type="button">복사본 저장</button></div>
         <p id="libraryStatus" class="library-status" role="status" aria-live="polite">곡을 만들면 목록에 저장돼요. 각 방문자의 악보는 자신의 브라우저에 보관됩니다.</p>
@@ -274,7 +295,7 @@
         <details class="library-backup"><summary>다른 기기로 옮기기 · 백업</summary><p>브라우저 데이터를 지우기 전에 백업해 주세요. 백업에는 악보와 설정이 담기며, 원곡 파일은 따로 보관해야 해요.</p><div class="library-backup-actions"><button id="exportLibraryBtn" class="button button-quiet" type="button">악보 모음 백업</button><label class="button button-quiet project-import" for="importLibraryInput">백업 불러오기<input id="importLibraryInput" type="file" accept="application/json,.json"></label></div></details>
       </section>
 
-      <footer class="page-footer"><span>한 마디씩, 내 속도로.</span><span>4·5·6현 · 나의 베이스 연습실</span></footer>
+      <footer class="page-footer"><span>베이스 연습실</span><span>4·5·6현 · 나의 베이스 연습실</span></footer>
     </main>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
