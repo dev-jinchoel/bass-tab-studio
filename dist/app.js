@@ -309,6 +309,10 @@
     if(dotted)out+=`<circle cx="${x+11}" cy="${y-1}" r="1.7" fill="#283128"/>`;
     return out;
   }
+  function needsPitchReview(note) {
+    const threshold=S.provenance?.sessionKind ? .82 : .92;
+    return note.type==='note'&&!note.edited&&!note.tieFromPrevious&&Number.isFinite(note.confidence)&&note.confidence<threshold;
+  }
   function svgMeasure(m) {
     const left=56,width=600,count=S.tuning.length,names=stringNames(),top=70,bottom=top+(count-1)*28;
     const ys=Array.from({length:count},(_,i)=>bottom-i*28),notes=levelNotes(m);
@@ -329,7 +333,7 @@
       const x=left+n.beat/beatsPerBar*width,y=ys[n.string??0];
       if(n.type==='rest'){a+=rhythm(n,x,rhythmY);return;}
       const end=Math.min(653,x+n.duration/beatsPerBar*width-8);
-      a+=`<g class="note-group" id="note-${m.index}-${i}" data-midi="${n.midi??''}">`;
+      a+=`<g class="note-group" data-review="${needsPitchReview(n)}" id="note-${m.index}-${i}" data-midi="${n.midi??''}">`;
       if(end>x+16)a+=`<line x1="${x+12}" y1="${y+9}" x2="${end}" y2="${y+9}" class="tab-duration"/>`;
       const noteWidth=Math.min(n.fret>=10?44:32,minimumStep-3),fretFont=Math.min(32,(minimumStep-7)/(n.fret>=10?1.15:.62));
       a+=`<rect class="note-bg" x="${x-noteWidth/2}" y="${y-18}" width="${noteWidth}" height="36" rx="6" fill="#fffef8"/><text x="${x}" y="${y+7}" class="tab-fret" style="font-size:${fretFont}px" text-anchor="middle">${n.type==='ghost'?'×':n.fret}</text>`;
@@ -1076,6 +1080,6 @@
   updateSongMetadata();renderNav();renderScore();updateTempo();wire();applyMix();updateSongButton();readyMixStatus();
   for(const id of ['audioOffset','offsetEarlierBtn','offsetLaterBtn','offsetResetBtn'])if($(id))$(id).disabled=true;
   // Public deterministic data for downloaded MIDI and transparent score provenance.
-  window.BassPractice={getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
+  window.BassPractice={needsPitchReview,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
     seekBar:n=>seek(startOf(clamp(Math.round(Number(n)||1),1,S.measures.length))),midiBytes};
 })();

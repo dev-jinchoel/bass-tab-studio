@@ -126,3 +126,9 @@ body.practice-focus .session-map,body.practice-focus .quick-presets:not([open]){
 .session-strings select{color:#eee8f5;background-color:#292735;border:1px solid #5c566b;padding:4px 26px 4px 8px;border-radius:5px;min-height:34px}
 .song-specs:has(.session-strings)>span:first-of-type{display:none}
 @media(max-width:600px){.session-strings{flex-direction:row;align-items:center}}
+
+.desk-score-head .desk-buttons{display:flex;flex-direction:row;gap:6px;align-items:center}
+#reviewPitch{color:#623913;background:#fff1d4;border:1px solid #d5b37e;border-radius:5px;min-height:34px;padding:4px 9px;font-size:.82rem}
+.note-group[data-review="true"] .note-bg{fill:#ffdda1;stroke:#a9691e;stroke-width:1.3}
+.note-group[data-review="true"] .tab-fret{fill:#673810}
+@media(max-width:500px){.desk-score-head{align-items:start;gap:6px}.desk-score-head .desk-buttons{align-items:flex-end;flex-wrap:wrap;justify-content:flex-end}.desk-score-head>div:first-child{flex-shrink:0}}

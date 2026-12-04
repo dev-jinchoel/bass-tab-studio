@@ -72,7 +72,7 @@
     }
   }
   // Reuse the actual engraved measures: the desk and full score share the same frets and rhythm.
-  let deskState={}, deskFirst=1;
+  let deskState={}, deskFirst=1, reviewNotes=[], lastReview=-1;
   function renderDesk(score,state) {
     const first=Number($('firstNoteBtn').dataset.bar)||1;
     const cue=!state.playing && state.currentBar===1 && first>1 && !state.loop;
@@ -123,6 +123,10 @@
           option.textContent=option.value+'현'+(option.disabled?' (음역 밖)':'');
         }
       }
+      reviewNotes=[];
+      for(const m of score.measures)for(const n of m.notes[state.level])if(player.needsPitchReview(n))reviewNotes.push({bar:m.index,beat:n.beat,string:n.string,fret:n.fret});
+      lastReview=-1;$('reviewPitch').hidden=!reviewNotes.length;
+      $('reviewPitch').textContent='다시 들을 음 · '+reviewNotes.length;
       lastScore=score; lastLevel=state.level;
       draw(score,state.level);
       seek.max=n; $('mapEnd').textContent=n+'마디';
@@ -143,6 +147,18 @@
     $('mapLoopOff').hidden=!state.loop&&pendingStart===null;
     $('setLoopA').setAttribute('aria-pressed',String(pendingStart!==null));
   }
+  $('reviewPitch').addEventListener('click',()=>{
+    if(!reviewNotes.length)return;
+    const score=player.getScore(),state=player.getState();
+    const barBeats=score.meter[0]*4/score.meter[1],position=(state.pos-score.firstDownbeat)*score.bpm/60;
+    const startOf=entry=>(entry.bar-1)*barBeats+entry.beat;
+    let idx=reviewNotes.findIndex((entry,i)=>startOf(entry)>=position-1e-6 && !(i===lastReview&&Math.abs(startOf(entry)-position)<1e-5));
+    if(idx<0)idx=0;
+    const note=reviewNotes[idx];lastReview=idx;
+    player.pause();player.setLoopRange({startBar:note.bar,endBar:note.bar,enabled:true});
+    player.seekNote(note.bar,note.beat);
+    message(note.bar+'마디 · '+Number((1+note.beat*score.meter[1]/4).toFixed(2))+'박 · '+(score.tuning.length-note.string)+'번 줄 '+note.fret+'프렛. 재생하면 이 마디를 반복해요.');
+  });
   $('sessionStrings').addEventListener('change',async event=>{
     const select=event.target;select.disabled=true;
     try{await window.BassGenerator.refinger(Number(select.value));}
