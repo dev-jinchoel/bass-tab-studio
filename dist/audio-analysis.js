@@ -20,6 +20,33 @@
     if(!Number.isInteger(n)||n<2||n>7||![4,8].includes(d))throw new Error('박자는 2–7박, 분모 4 또는 8로 설정해 주세요.');
     return [n,d];
   }
+  // Two-input interfaces can have an empty channel or opposite bass polarity.
+  // Probe short windows across the recording so silent introductions do not decide the mix.
+  function preferredBassChannel(left,right,sampleRate){
+    const length=Math.min(left.length,right.length);
+    const width=Math.min(length,Math.round(.18*sampleRate));
+    if(!width)return null;
+    const windows=Math.max(1,Math.min(48,Math.floor(length/width)));
+    const alpha=1-Math.exp(-2*Math.PI*165/sampleRate);
+    let leftLow=0,rightLow=0,cross=0,leftFull=0,rightFull=0;
+    for(let w=0;w<windows;w++){
+      const start=windows===1?0:Math.round(w*(length-width)/(windows-1));
+      let l1=0,l2=0,r1=0,r2=0;
+      for(let i=start;i<start+width;i++){
+        const l=left[i],r=right[i];
+        l1+=alpha*(l-l1);l2+=alpha*(l1-l2);
+        r1+=alpha*(r-r1);r2+=alpha*(r1-r2);
+        leftLow+=l2*l2;rightLow+=r2*r2;cross+=l2*r2;
+        leftFull+=l*l;rightFull+=r*r;
+      }
+    }
+    if(Math.max(leftFull,rightFull)<1e-10)return null;
+    if(Math.min(leftFull,rightFull)<.0001*Math.max(leftFull,rightFull))return leftFull>=rightFull?0:1;
+    // Require both strong negative correlation and substantial cancellation on summing.
+    const combined=leftLow+rightLow+2*cross;
+    if(cross<-.72*Math.sqrt(leftLow*rightLow)&&combined<.45*Math.max(leftLow,rightLow))return leftLow>=rightLow?0:1;
+    return null;
+  }
   function resampleLowBand(samples,sampleRate,onProgress,instrument){
     const count=Math.ceil(samples.length*TARGET_RATE/sampleRate),out=new Float32Array(count);
     // A fourth-order low-pass precedes decimation; a DC blocker excludes rumble.
@@ -497,5 +524,5 @@
     if(score.analysis.omittedEvents)score.provenance.rangeNotice=`선택한 ${instrument.stringCount}현 0–24프렛 범위 밖의 검출음 ${score.analysis.omittedEvents}개는 쉼표로 남겼습니다. 음높이를 임의로 옮기지 않았습니다.`;
     return Instruments.annotateScore(score,{stringCount:instrument.stringCount,playStyle:options.playStyle,handSpan:options.handSpan});
   }
-  return {analyze,compose,timeReference,version:'2.2.0',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
+  return {analyze,compose,timeReference,preferredBassChannel,version:'2.2.0',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
 });

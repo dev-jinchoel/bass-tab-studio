@@ -140,7 +140,7 @@
           captureHandle='bass-tab-'+(root.crypto?.randomUUID?.()||String(Date.now()));
           root.navigator.mediaDevices.setCaptureHandleConfig({handle:captureHandle,exposeOrigin:true,permittedOrigins:[root.location.origin]});
         }
-        session=root.BassTabAudioCapture.create({maxSeconds:plan.end-plan.start,expectedHandle:captureHandle,
+        session=root.BassTabAudioCapture.create({stereo:options.stereo===true,maxSeconds:plan.end-plan.start,expectedHandle:captureHandle,
           onProgress:function(data){if(current===token)progress(data);},
           onEnded:function(result){if(current===token)complete(result,completionReason||'sharing-or-limit');},
           onError:function(error){if(current===token)fail(error);}});
@@ -222,10 +222,11 @@
     function trimToRange(result){
       const count=Math.max(0,Math.floor((plan.end-videoStart)*result.sampleRate));
       if(result.samples.length<=count)return result;
-      const samples=result.samples.slice(0,count),bytes=root.BassTabAudioCapture.encodeWav(samples,result.sampleRate);
+      const samples=result.samples.slice(0,count),rightSamples=result.rightSamples?.slice(0,count);
+      const bytes=root.BassTabAudioCapture.encodeWav(samples,result.sampleRate,rightSamples);
       const name=result.file?.name||'youtube-range.wav';
       const file=typeof root.File==='function'?new root.File([bytes],name,{type:'audio/wav'}):Object.assign(new root.Blob([bytes],{type:'audio/wav'}),{name,lastModified:Date.now()});
-      return {...result,samples,file,duration:samples.length/result.sampleRate};
+      return {...result,samples,rightSamples,file,duration:samples.length/result.sampleRate};
     }
     function complete(rawResult,reason){
       if(phase==='complete')return;

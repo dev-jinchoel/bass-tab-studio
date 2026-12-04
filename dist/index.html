@@ -17,14 +17,14 @@
   <script src="./score-data.js" defer></script>
   <script src="./full-score.js?v=20261204-accuracy5" defer></script>
   <script src="./app.js?v=20261204-accuracy5" defer></script>
-  <script src="./audio-analysis.js?v=20261204-accuracy5" defer></script>
+  <script src="./audio-analysis.js?v=20261204-stereo" defer></script>
   <script src="./tab-library.js?v=20261204-accuracy5" defer></script>
-  <script src="./tab-audio-capture.js?v=20261204-accuracy5" defer></script>
-  <script src="./youtube-source.js?v=20261204-accuracy5" defer></script>
+  <script src="./tab-audio-capture.js?v=20261204-stereo" defer></script>
+  <script src="./youtube-source.js?v=20261204-stereo" defer></script>
   <script src="./service-config.js?v=20261204-accuracy5" defer></script>
   <script src="./link-audio-source.js?v=20261204-accuracy5" defer></script>
   <script src="./studio-catalog.js?v=20261204-accuracy5" defer></script>
-  <script src="./generator.js?v=20261204-accuracy5" defer></script>
+  <script src="./generator.js?v=20261204-stereo" defer></script>
   <script src="./practice-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./collection-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./workspace-ui.js?v=20261204-accuracy5" defer></script>
@@ -243,7 +243,7 @@
           <div class="builder-fields"><label for="generatorTitle">곡 이름<input id="generatorTitle" type="text" maxlength="80" placeholder="비우면 영상 제목이나 파일 이름으로 입력돼요"></label></div>
         </div>
         <div id="precisionSetup" class="precision-setup" hidden>
-          <label for="generatorPrecision">채보 방식<select id="generatorPrecision"><option value="fast">빠른 채보 · 저음과 배음 분석</option><option value="isolated">AI 정밀 채보 · 베이스 먼저 분리</option></select></label>
+          <label for="generatorPrecision">채보 방식<select id="generatorPrecision"><option value="isolated" selected>AI 정밀 채보 · 합주 음원 추천</option><option value="fast">빠른 채보 · 저음과 배음 분석</option></select></label>
           <p id="precisionHint">다른 악기와 베이스가 많이 겹치면 AI 정밀 채보를 선택하세요.</p>
         </div>
         <details id="stemSetup" class="stem-setup" hidden>

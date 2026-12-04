@@ -248,9 +248,11 @@
       if(request!==job)return null;
       if(decoded.duration>MAX_SECONDS)throw new Error('8분보다 긴 음원이에요. 연습할 구간을 8분 이내로 나눈 파일을 선택해 주세요.');
       if(decoded.duration<1)throw new Error('1초 이상의 음원을 선택해 주세요.');
+      const preferred=decoded.numberOfChannels===2?window.BassAnalyzer.preferredBassChannel(decoded.getChannelData(0),decoded.getChannelData(1),decoded.sampleRate):null;
       if(stereo){
         if(decoded.sampleRate!==44100)throw new Error('이 기기는 AI 분리에 필요한 44.1 kHz 스테레오 입력을 지원하지 않아요. 빠른 채보 또는 분리 파일을 사용해 주세요.');
-        const left=decoded.getChannelData(0).slice(),right=decoded.numberOfChannels>1?decoded.getChannelData(1).slice():null;
+        const left=decoded.getChannelData(preferred??0).slice();
+        const right=preferred===null&&decoded.numberOfChannels>1?decoded.getChannelData(1).slice():null;
         // A compact original-mix reference retains attacks for beat estimation.
         const timing=new Float32Array(Math.ceil(left.length/4));
         for(let i=0;i<timing.length;i++){
@@ -260,6 +262,7 @@
         }
         return {left,right,duration:decoded.duration,timingAudio:{samples:timing,sampleRate:11025}};
       }
+      if(preferred!==null)return {samples:decoded.getChannelData(preferred).slice(),sampleRate:decoded.sampleRate,duration:decoded.duration};
       const mono=new Float32Array(decoded.length);
       for(let c=0;c<decoded.numberOfChannels;c++){
         const channel=decoded.getChannelData(c);
@@ -365,7 +368,8 @@
     for(let i=0;i<length;i++)pcm[i]=Math.round(Math.max(-1,Math.min(1,(samples[2*i]+(samples[2*i+1]??samples[2*i]))*.5))*32767);
     return new Blob([header,pcm],{type:'audio/wav'});
   }
-  function wantsAI(){return $('generatorPrecision')?.value==='isolated';}
+  function soloInput(){return $('generatorMode').value==='bass'&&inheritedMode===null;}
+  function wantsAI(){return !soloInput()&&$('generatorPrecision')?.value==='isolated';}
   async function analyzePrepared(audio,file,options,request,source={}){
     if(audio.left){
       const stem=await isolateInBrowser(audio,request);if(!stem||request!==job)return;
@@ -403,7 +407,7 @@
       try{
         await saveBeforeSwitch();if(request!==job)return;
         pendingYoutubeOptions={...options,manualTitle:Boolean($('generatorTitle').value.trim())};
-        await youtubeSource.open(options);
+        await youtubeSource.open({...options,stereo:wantsAI()});
       }catch(e){if(request===job){pendingYoutubeOptions=null;youtubeSource.cancel();status(e.message,'error');finishGeneration(request);}}
       return;
     }
@@ -781,7 +785,7 @@
     });
   }
   $('generatorTitle').addEventListener('input',()=>{automaticTitle='';});
-  $('generatorMode').addEventListener('change',()=>{inheritedMode=null;});
+  $('generatorMode').addEventListener('change',()=>{inheritedMode=null;renderPrecision();});
   $('generatorYoutube').addEventListener('input',()=>{if(active)return;inheritedVideo=null;if(inheritedMode!==null){$('generatorMode').value='mixed';inheritedMode=null;}clearDerivedTiming();if(inputSource==='youtube'&&automaticTitle&&$('generatorTitle').value===automaticTitle){$('generatorTitle').value='';automaticTitle='';}});
   for(const id of Object.keys(derivedTiming))$(id).addEventListener('input',()=>{derivedTiming[id]=null;});
   window.addEventListener('pagehide',()=>{if(pendingYoutubeOptions||linkAbortController)cancel();});
@@ -794,10 +798,18 @@
   for(const id of ['youtubeRangeStart','youtubeRangeEnd'])$(id)?.addEventListener('input',()=>{if(!active){clearDerivedTiming();renderCaptureRange();}});
   function renderPrecision(){
     const field=$('generatorPrecision'),hint=$('precisionHint');if(!field||!hint)return;
-    const paired=inputSource==='file'&&!!selectedStem;field.disabled=active||paired;
-    hint.textContent=paired?'연결한 베이스 파일을 채보에 사용해요.':field.value==='isolated'?'원곡은 이 기기에 머물러요. 처음에는 모델 약 181 MB와 실행 파일을 받고, 이후에는 기기 성능과 곡 길이에 따라 몇 분 이상 걸릴 수 있어요.':'다른 악기와 베이스가 많이 겹치면 AI 정밀 채보를 선택하세요.';
+    const paired=inputSource==='file'&&!!selectedStem,solo=soloInput();field.disabled=active||paired||solo;
+    hint.textContent=paired?'연결한 베이스 파일을 채보에 사용해요.':solo?'베이스 단독 음원을 선택했어요. 추가 분리 없이 바로 채보해요.':field.value==='isolated'?'원곡은 이 기기에 머물러요. 처음에는 모델 약 181 MB와 실행 파일을 받고, 이후에는 기기 성능과 곡 길이에 따라 몇 분 이상 걸릴 수 있어요.':'다른 악기와 베이스가 많이 겹치면 AI 정밀 채보를 선택하세요.';
   }
-  $('generatorPrecision')?.addEventListener('change',renderPrecision);
+  const precisionPreference='bassroom-transcription-precision-v1';
+  try{
+    const preference=window.localStorage.getItem(precisionPreference);
+    if($('generatorPrecision')&&['fast','isolated'].includes(preference))$('generatorPrecision').value=preference;
+  }catch(_){}
+  $('generatorPrecision')?.addEventListener('change',()=>{
+    try{window.localStorage.setItem(precisionPreference,$('generatorPrecision').value);}catch(_){}
+    renderPrecision();
+  });
   $('bassStemInput')?.addEventListener('change',e=>{if(!active)setStem(e.target.files?.[0]);});
   $('clearStem')?.addEventListener('click',()=>{if(!active)setStem(null);});
   let tempoTaps=[];

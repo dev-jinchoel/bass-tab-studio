@@ -21,15 +21,25 @@
     };
     return messages[error?.name]?new Error(messages[error.name]):error instanceof Error?error:new Error('탭 소리를 연결하지 못했어요. 다시 시도해 주세요.');
   }
-  function encodeWav(samples,sampleRate){
-    if(!(samples instanceof Float32Array)||!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>MAX_SAMPLE_RATE||samples.length>sampleRate*MAX_SECONDS)throw new Error('녹음한 오디오 정보가 올바르지 않아요.');
-    const bytes=new ArrayBuffer(44+samples.length*2),view=new DataView(bytes);
+  function encodeWav(samples,sampleRate,right=null){
+    const channels=right?2:1;
+    if(right&&(!(right instanceof Float32Array)||right.length!==samples.length))throw new Error('스테레오 채널 길이가 맞지 않아요.');
+    if(!(samples instanceof Float32Array)||!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>44100||samples.length>sampleRate*MAX_SECONDS)throw new Error('녹음한 오디오 정보가 올바르지 않아요.');
+    const bytes=new ArrayBuffer(44+samples.length*2*channels),view=new DataView(bytes);
     const text=(offset,value)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));};
-    text(0,'RIFF');view.setUint32(4,36+samples.length*2,true);text(8,'WAVE');text(12,'fmt ');
-    view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
-    view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
-    text(36,'data');view.setUint32(40,samples.length*2,true);
-    for(let i=0;i<samples.length;i++){const n=Number.isFinite(samples[i])?Math.max(-1,Math.min(1,samples[i])):0;view.setInt16(44+i*2,Math.round(n*(n<0?32768:32767)),true);}
+    text(0,'RIFF');view.setUint32(4,36+samples.length*2*channels,true);text(8,'WAVE');text(12,'fmt ');
+    view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);
+    view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2*channels,true);view.setUint16(32,2*channels,true);view.setUint16(34,16,true);
+    text(36,'data');view.setUint32(40,samples.length*2*channels,true);
+    const pcm=value=>{
+      const n=Number.isFinite(value)?Math.max(-1,Math.min(1,value)):0;
+      return Math.round(n*(n<0?32768:32767));
+    };
+    for(let i=0;i<samples.length;i++){
+      const offset=44+i*channels*2;
+      view.setInt16(offset,pcm(samples[i]),true);
+      if(right)view.setInt16(offset+2,pcm(right[i]),true);
+    }
     return bytes;
   }
   class Session {
@@ -71,15 +81,15 @@
           const ended=()=>this._trackEnded();track.addEventListener('ended',ended);return {track,ended};
         });
         const Context=root.AudioContext||root.webkitAudioContext;
-        const context=this._context=new Context({sampleRate:MAX_SAMPLE_RATE});
+        const context=this._context=new Context({sampleRate:this.options.stereo?44100:MAX_SAMPLE_RATE});
         if(!context.audioWorklet?.addModule)throw new Error('이 브라우저는 탭 소리를 분석기에 연결할 수 없어요. PC Chrome 또는 Edge를 최신 버전으로 열어 주세요.');
-        this._sampleRate=Math.min(MAX_SAMPLE_RATE,Math.round(context.sampleRate));
+        this._sampleRate=Math.min(this.options.stereo?44100:MAX_SAMPLE_RATE,Math.round(context.sampleRate));
         if(this._sampleRate<8000)throw new Error('이 기기의 오디오 설정을 사용할 수 없어요. 다른 브라우저에서 다시 시도해 주세요.');
         const base=root.document?.baseURI||root.location?.href;
-        const moduleUrl=new URL('./tab-audio-worklet.js?v=20261129-youtube',base).href;
+        const moduleUrl=new URL('./tab-audio-worklet.js?v=20261204-stereo',base).href;
         await context.audioWorklet.addModule(moduleUrl);
         if(epoch!==this._epoch)throw abortError();
-        const node=this._node=new root.AudioWorkletNode(context,'bass-tab-audio-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{recordSampleRate:this._sampleRate,maxFrames:Math.floor(this._sampleRate*this.maxSeconds)}});
+        const node=this._node=new root.AudioWorkletNode(context,'bass-tab-audio-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{stereo:this.options.stereo===true,recordSampleRate:this._sampleRate,maxFrames:Math.floor(this._sampleRate*this.maxSeconds)}});
         node.port.onmessage=event=>this._message(event.data||{});
         node.onprocessorerror=()=>this._fail(new Error('탭 소리를 처리하는 중 문제가 생겼어요. 다시 연결해 주세요.'));
         this._source=context.createMediaStreamSource(stream);this._source.connect(node);
@@ -130,7 +140,7 @@
       if(['cancelled','finished','error'].includes(this._state))return;
       if(message.type==='chunk'&&message.samples instanceof Float32Array){
         const remaining=Math.max(0,Math.floor(this.maxSeconds*this._sampleRate)-this._frames);
-        if(remaining){const chunk=message.samples.length<=remaining?message.samples:message.samples.slice(0,remaining);this._chunks.push(chunk);this._frames+=chunk.length;}
+        if(remaining){const chunk=message.samples.length<=remaining?message.samples:message.samples.slice(0,remaining);this._chunks.push({left:chunk,right:message.right?.subarray(0,chunk.length)});this._frames+=chunk.length;}
       } else if(message.type==='meter'){
         this._lastRms=Number.isFinite(message.rms)?Math.max(0,message.rms):0;this._lastPeak=Number.isFinite(message.peak)?Math.max(0,message.peak):0;
         if(Number.isFinite(message.frames))this._reportedFrames=Math.min(Math.floor(this.maxSeconds*this._sampleRate),Math.max(0,message.frames));
@@ -166,13 +176,22 @@
         });
         this._finishReject=null;if(epoch!==this._epoch)throw abortError();
         if(this._frames<this._sampleRate)throw new Error('들은 소리가 너무 짧아요. 곡을 1초 이상 들은 뒤 악보를 만들어 주세요.');
-        const samples=new Float32Array(this._frames);let cursor=0,peak=0,energy=0;
-        for(const chunk of this._chunks){samples.set(chunk,cursor);cursor+=chunk.length;for(const value of chunk){peak=Math.max(peak,Math.abs(value));energy+=value*value;}}
+        const samples=new Float32Array(this._frames),rightSamples=this.options.stereo?new Float32Array(this._frames):null;
+        let cursor=0,peak=0,energy=0;
+        for(const {left,right} of this._chunks){
+          samples.set(left,cursor);
+          if(rightSamples)rightSamples.set(right||left,cursor);
+          for(let i=0;i<left.length;i++){
+            const l=left[i],r=right?.[i]??l;
+            peak=Math.max(peak,Math.abs(l),Math.abs(r));energy+=(l*l+r*r)*.5;
+          }
+          cursor+=left.length;
+        }
         this._chunks=[];
         if(peak<1e-7)throw new Error('들은 구간에 소리가 없어요. 영상의 음소거를 해제하고 ‘탭 오디오 공유’가 켜져 있는지 확인해 주세요.');
-        const bytes=encodeWav(samples,this._sampleRate),name=`tab-audio-${Date.now()}.wav`;
+        const bytes=encodeWav(samples,this._sampleRate,rightSamples),name=`tab-audio-${Date.now()}.wav`;
         const file=typeof root.File==='function'?new root.File([bytes],name,{type:'audio/wav'}):Object.assign(new root.Blob([bytes],{type:'audio/wav'}),{name,lastModified:Date.now()});
-        const result={samples,sampleRate:this._sampleRate,duration:samples.length/this._sampleRate,file,peak,rms:Math.sqrt(energy/samples.length),recovered};
+        const result={samples,rightSamples,sampleRate:this._sampleRate,duration:samples.length/this._sampleRate,file,peak,rms:Math.sqrt(energy/samples.length),recovered};
         await this._cleanup();if(epoch!==this._epoch)throw abortError();
         this._state='finished';this._reportedFrames=this._frames;this._result=result;this._progress();return result;
       })().catch(async error=>{await this._cleanup();this._chunks=[];if(this._state!=='cancelled')this._state='error';throw error;});

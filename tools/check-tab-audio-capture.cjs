@@ -44,10 +44,10 @@ function harness({permission,sampleRate=22050,stream=makeStream(),moduleWait,res
     }
     connect(destination){this.connected=destination;}
     disconnect(){this.disconnected=true;}
-    pump(seconds,{frequency=82.4069,amplitude=.4,channels=1}={}){
+    pump(seconds,{frequency=82.4069,amplitude=.4,channels=1,rightGain=.5}={}){
       const frames=Math.round(seconds*sampleRate);
       for(let offset=0;offset<frames;offset+=128){
-        const n=Math.min(128,frames-offset),input=Array.from({length:channels},(_,channel)=>Float32Array.from({length:n},(_,i)=>amplitude*Math.sin(2*Math.PI*frequency*(offset+i)/sampleRate)*(channel?0.5:1)));
+        const n=Math.min(128,frames-offset),input=Array.from({length:channels},(_,channel)=>Float32Array.from({length:n},(_,i)=>amplitude*Math.sin(2*Math.PI*frequency*(offset+i)/sampleRate)*(channel?rightGain:1)));
         const output=new Float32Array(n);output.fill(.7);
         this.processor.process([input],[[output]]);
         assert.ok(output.every(v=>v===0),'capture output must never monitor the input');
@@ -77,12 +77,25 @@ function readWav(bytes){
     assert.throws(()=>api.encodeWav(samples,96000),/올바르지/);
     assert.throws(()=>api.create({maxSeconds:481}),/1–480/);
   });
+  await check('Precision capture preserves opposite-polarity stereo at 44.1 kHz, even when the mono sum is silent',async()=>{
+    const h=harness({sampleRate:44100}),session=h.api.create({stereo:true,maxSeconds:3});
+    await session.connect();await session.start();
+    h.state.nodes[0].pump(1.25,{channels:2,rightGain:-1});
+    const result=await session.finish(),view=new DataView(await result.file.arrayBuffer());
+    assert.equal(view.getUint16(22,true),2);assert.equal(view.getUint32(24,true),44100);
+    assert.equal(result.samples.length,55125);assert.equal(result.rightSamples.length,55125);
+    assert.ok(result.rms>.25);assert.equal(view.getUint32(40,true),55125*4);
+    for(let i=2;i<result.samples.length;i+=127){
+      assert.equal(result.samples[i],-result.rightSamples[i]);
+      assert.ok(Math.abs(view.getInt16(44+i*4,true)+view.getInt16(46+i*4,true))<=1);
+    }
+  });
   await check('Permission is requested synchronously and only browser-tab audio is used',async()=>{
     const h=harness();const session=h.api.create({expectedHandle:'studio-test'});const promise=session.connect();
     assert.equal(h.state.permissionCalls,1,'must happen before the first await');assert.equal(h.state.contexts.length,0);
     await promise;assert.equal(session.state,'ready');assert.equal(h.state.requested.preferCurrentTab,true);assert.equal(h.state.requested.selfBrowserSurface,'include');
     assert.equal(h.state.requested.systemAudio,'exclude');assert.equal(h.state.requested.monitorTypeSurfaces,'exclude');assert.equal(h.state.requested.surfaceSwitching,'exclude');
-    assert.equal(h.state.requested.audio.suppressLocalAudioPlayback,false);assert.match(h.state.workletUrl,/\/bass-tab-studio\/tab-audio-worklet\.js\?v=20261129-youtube$/);
+    assert.equal(h.state.requested.audio.suppressLocalAudioPlayback,false);assert.match(h.state.workletUrl,/\/bass-tab-studio\/tab-audio-worklet\.js\?v=20261204-stereo$/);
     assert.equal(h.state.contexts[0].requested.sampleRate,22050);await session.connect();assert.equal(h.state.permissionCalls,1);session.cancel();await tick();
     assert.ok(h.state.stream.tracks.every(t=>t.stopped===1));assert.equal(h.state.contexts[0].closed,1);assert.equal(h.state.nodes[0].disconnected,true);
   });

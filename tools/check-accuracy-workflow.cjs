@@ -37,4 +37,27 @@ function checkTiming(){
   const score=analyzer.compose(a);
   assert.equal(score.measures.find(m=>m.notes.advanced.some(n=>n.type==='note')).index,3);
 }
-checkRhythm().then(checkTiming).then(()=>console.log('Straight and triplet notation, MIDI, raw attack time, tempo drift and delayed entrances passed.')).catch(e=>{console.error(e);process.exitCode=1;});
+function checkStereoInput(){
+  const rate=22050,pcm=new Float32Array(rate*6),right=new Float32Array(pcm.length),quiet=new Float32Array(pcm.length);
+  const pitches=[28,31,33,35,38,36,33,28];
+  pitches.forEach((midi,index)=>{
+    const start=rate+Math.round(index*.5*rate),frequency=440*2**((midi-69)/12);
+    for(let i=0;i<.36*rate;i++){
+      const wave=.44*Math.min(1,i/95)*Math.exp(-i/(rate*.32))*Math.sin(2*Math.PI*frequency*i/rate);
+      pcm[start+i]=wave;right[start+i]=-wave;
+    }
+  });
+  assert.equal(analyzer.preferredBassChannel(pcm,pcm,rate),null);
+  assert.equal(analyzer.preferredBassChannel(quiet,quiet,rate),null);
+  assert.equal(analyzer.preferredBassChannel(quiet,pcm,rate),1);
+  const isolated=analyzer.preferredBassChannel(pcm,right,rate);
+  assert.ok(isolated===0||isolated===1);
+  assert.deepEqual(analyzer.analyze([pcm,right][isolated],rate,{mode:'bass',bpm:120}).events.map(e=>e.midi),pitches);
+  // A different treble part in each speaker should not mask opposite bass polarity.
+  for(let i=0;i<pcm.length;i++){
+    pcm[i]+=.21*Math.sin(2*Math.PI*1571*i/rate);
+    right[i]+=.21*Math.sin(2*Math.PI*2197*i/rate);
+  }
+  assert.notEqual(analyzer.preferredBassChannel(pcm,right,rate),null);
+}
+checkRhythm().then(checkTiming).then(checkStereoInput).then(()=>console.log('Straight and triplet notation, MIDI, raw attack time, tempo drift and delayed entrances passed.')).catch(e=>{console.error(e);process.exitCode=1;});
