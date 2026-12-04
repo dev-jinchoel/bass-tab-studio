@@ -1,6 +1,6 @@
 'use strict';
 importScripts('./bass-instruments.js?v=20261204-accuracy5');
-importScripts('./audio-analysis.js?v=20261204-accuracy5');
+importScripts('./audio-analysis.js?v=20261204-rests');
 self.onmessage=function(event){
   const data=event.data||{},id=data.id;
   if(data.type!=='analyze')return;

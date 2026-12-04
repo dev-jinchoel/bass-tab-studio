@@ -120,6 +120,19 @@
     }
     return band;
   }
+  // Compare low-register energy with the full recording. Equalizing each frame
+  // before this comparison can promote faint piano and guitar partials in rests.
+  function bassEnergyRatio(samples,rate,start,end){
+    const alpha=1-Math.exp(-2*Math.PI*185/rate);
+    let a=0,b=0,low=0,total=0;
+    const first=Math.max(0,Math.floor(start*rate)),last=Math.min(samples.length,Math.ceil(end*rate));
+    for(let i=first;i<last;i++){
+      const x=samples[i];
+      a+=alpha*(x-a);b+=alpha*(a-b);
+      low+=b*b;total+=x*x;
+    }
+    return low/(total+1e-12);
+  }
   function fundamentalShare(pcm,start,length,midi){
     const frequency=440*2**((midi-69)/12);
     const angular=2*Math.PI*frequency/TARGET_RATE;
@@ -381,6 +394,12 @@
       if(end-start<.065)continue;
       const disputed=group.disputed/group.frames>.32;
       const confidence=group.confidence/group.frames;
+      if(mode==='mixed'&&disputed&&confidence<.97){
+        // A weak low partial under bright chord tones alone need not be a bass note.
+        // Give pitches below E2 more latitude so a quiet low-B string survives a busy mix.
+        const minBassShare=.14*clamp(2**((group.midi-40)/4),.14,1.15);
+        if(bassEnergyRatio(samples,sampleRate,start,end)<minBassShare)continue;
+      }
       events.push({start,end,midi:group.midi,...(disputed?{reviewReason:'pitch_disagreement'}:{}),confidence:Math.round(confidence*1000)/1000,velocity:clamp(.35+.5*(group.rms/group.frames)/(peak||1),.35,.9)});
     }
     for(let i=1;i<events.length;i++)if(events[i-1].end>events[i].start){
@@ -524,5 +543,5 @@
     if(score.analysis.omittedEvents)score.provenance.rangeNotice=`선택한 ${instrument.stringCount}현 0–24프렛 범위 밖의 검출음 ${score.analysis.omittedEvents}개는 쉼표로 남겼습니다. 음높이를 임의로 옮기지 않았습니다.`;
     return Instruments.annotateScore(score,{stringCount:instrument.stringCount,playStyle:options.playStyle,handSpan:options.handSpan});
   }
-  return {analyze,compose,timeReference,preferredBassChannel,version:'2.2.0',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
+  return {analyze,compose,timeReference,preferredBassChannel,version:'2.2.1',pitchRange:[28,67],pitchRangeFor:count=>{const i=Instruments.instrument(count);return [i.minMidi,i.maxMidi];},maxDuration:480};
 });

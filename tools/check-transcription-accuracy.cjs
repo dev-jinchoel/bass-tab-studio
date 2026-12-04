@@ -175,8 +175,28 @@ function aggregate(rows,key) {
 }
 module.exports = { evaluate, summarize, aggregate, scoreEvents };
 
+// Quiet keyboard left hand under a bright, sustained chord, with no bass guitar.
+function checkKeyboardOnly(analyzer){
+  const rate=24000;
+  for(const pianoGain of [.07,.12]){
+    const samples=new Float32Array(3*rate);
+    [44,47,49,44].forEach((midi,n)=>{
+      const frequency=tuningHz(midi),start=Math.round((.15+.55*n)*rate);
+      for(let i=0;i<.4*rate;i++){
+        const t=i/rate,phase=2*Math.PI*t;
+        const envelope=Math.min(1,t/.012)*Math.exp(-3.5*t)*Math.min(1,(.4-t)/.02);
+        const piano=Math.sin(frequency*phase)+.4*Math.sin(2*frequency*phase)+.27*Math.sin(3*frequency*phase);
+        const chord=.34*Math.sin((303+.87*n)*phase)+.25*Math.sin(490*phase)+.19*Math.sin((389+1.3*n)*phase);
+        samples[start+i]=envelope*(pianoGain*piano+chord);
+      }
+    });
+    assert.equal(analyzer.analyze(samples,rate,{mode:'mixed',stringCount:5}).events.length,0,
+      'Weak keyboard partials under a bright chord must not become bass notes.');
+  }
+}
 function run() {
   const analyzer = require(process.argv[2] ? path.resolve(process.argv[2]) : '../dist/audio-analysis.js');
+  checkKeyboardOnly(analyzer);
   const rows=[];
   for(const test of cases) {
     const {samples,rate,notes,origin}=fixture(test);

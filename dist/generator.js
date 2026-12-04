@@ -307,7 +307,7 @@
     const result=await new Promise((resolve,reject)=>{
       workerReject=reject;
       workerTimer=setTimeout(()=>reject(new Error('분석 시간이 길어지고 있어요. 더 짧은 구간으로 나누어 다시 시도해 주세요.')),180000);
-      worker=new Worker(new URL('./audio-analysis-worker.js?v=20261204-accuracy5',document.baseURI));
+      worker=new Worker(new URL('./audio-analysis-worker.js?v=20261204-rests',document.baseURI));
       worker.onmessage=e=>{
         if(request!==job)return;
         const data=e.data;if(data.id!==request)return;
