@@ -72,7 +72,101 @@
     }
   }
   // Reuse the actual engraved measures: the desk and full score share the same frets and rhythm.
-  let deskState={}, deskFirst=1, reviewNotes=[], lastReview=-1;
+  let deskState={}, deskFirst=1, reviewNotes=[], lastReview=-1, selection=null;
+  const noteNames=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+  const nameOf=midi=>noteNames[midi%12]+(Math.floor(midi/12)-1);
+  const beatOf=(beat,score)=>Number((1+beat*score.meter[1]/4).toFixed(2));
+  let preview=null;
+  function stopPreview(){
+    if(!preview)return;
+    const {audio,url,timer}=preview;preview=null;
+    clearTimeout(timer);audio.pause();audio.onloadedmetadata=null;audio.onended=null;audio.onerror=null;
+    audio.removeAttribute('src');audio.load();URL.revokeObjectURL(url);
+  }
+  function previewFile(file,offset=0){
+    if(!file||!selection)return;
+    stopPreview();player.pause();
+    const {score,level,bar,beat}=selection;
+    const note=score.measures[bar-1].notes[level].find(n=>n.beat===beat);
+    const quarter=60/score.bpm,gridTime=score.firstDownbeat+((bar-1)*score.meter[0]*4/score.meter[1]+beat)*quarter;
+    const start=Math.max(0,(note.sourceStart??gridTime)+offset-.035);
+    const length=Math.max(.23,Math.min(1.2,note.duration*quarter+.09));
+    const audio=new Audio(),url=URL.createObjectURL(file);
+    preview={audio,url,timer:null};
+    audio.onended=stopPreview;audio.onerror=()=>{stopPreview();$('inspectorFeedback').textContent='이 음원 구간을 재생하지 못했어요.';};
+    audio.onloadedmetadata=()=>{
+      if(preview?.audio!==audio)return;
+      audio.currentTime=Math.min(start,Math.max(0,audio.duration-.03));
+      audio.play().then(()=>{if(preview?.audio===audio)preview.timer=setTimeout(stopPreview,length*1000);})
+        .catch(()=>{if(preview?.audio===audio){stopPreview();$('inspectorFeedback').textContent='재생 버튼을 다시 눌러 주세요.';}});
+    };
+    audio.volume=Math.min(1,Math.max(0,(player.getState().songVolume??85)/100));
+    audio.src=url;audio.preload='auto';
+  }
+  $('inspectStem').addEventListener('click',()=>previewFile(window.BassGenerator.getReviewStem()));
+  $('inspectClip').addEventListener('click',()=>previewFile(player.getAudioFile(),player.getPlaybackSettings().offsets?.local||0));
+  window.addEventListener('pagehide',stopPreview);
+  function hideInspector(){
+    stopPreview();selection=null;$('noteInspector').hidden=true;$('inspectorFeedback').textContent='';
+    for(const group of $('deskBars').querySelectorAll('[data-selected]'))group.removeAttribute('data-selected');
+  }
+  function inspect(bar,beat,feedback=''){
+    const score=player.getScore(),state=player.getState();
+    const notes=score.measures[bar-1]?.notes[state.level]||[];
+    const n=notes.find(n=>n.type==='note'&&(beat==null||Math.abs(n.beat-beat)<1e-7));
+    if(!n){hideInspector();message(bar+'마디에는 확인할 연주음이 없어요.');return;}
+    stopPreview();selection={bar,beat:n.beat,level:state.level,score};
+    $('noteInspector').hidden=false;
+    $('inspectorLocation').textContent=levels[state.level]+' · '+bar+'마디 '+beatOf(n.beat,score)+'박';
+    $('inspectorTitle').textContent=nameOf(n.midi)+' · '+(score.tuning.length-n.string)+'번 줄 '+n.fret+'프렛';
+    const reason=n.reviewed?'직접 확인한 음이에요.':n.reviewReason==='pitch_disagreement'?'음높이를 찾는 두 방법의 결과가 달라요. 원곡과 가이드의 옥타브를 비교해 보세요.':n.reviewReason==='grid_shift'?'실제 소리가 시작한 시각과 악보의 격자 사이에 차이가 있어요. 박자를 비교해 보세요.':player.needsPitchReview(n)?'음높이의 근거가 약한 음이에요. 원곡에서 같은 높이로 들리는지 확인해 보세요.':'원곡과 비교해 음높이를 확인할 수 있어요.';
+    const onset=Number.isFinite(n.sourceStart)?' · 감지 시각 '+n.sourceStart.toFixed(2)+'초':'';
+    $('inspectorReason').textContent=reason+onset;
+    const select=$('inspectNoteSelect');select.replaceChildren();
+    for(const entry of notes)if(entry.type==='note'){
+      const op=document.createElement('option');op.value=entry.beat;op.textContent=beatOf(entry.beat,score)+'박 · '+nameOf(entry.midi);select.append(op);
+    }
+    select.value=n.beat;
+    for(const button of $('noteInspector').querySelectorAll('[data-pitch-delta]')){
+      const midi=n.midi+Number(button.dataset.pitchDelta);
+      button.disabled=!score.tuning.some(open=>midi>=open&&midi<=open+24);
+    }
+    $('confirmPitch').disabled=n.reviewed===true;
+    $('inspectStem').hidden=!window.BassGenerator.getReviewStem?.();
+    $('inspectClip').hidden=!player.getAudioFile?.();
+    $('inspectSource').disabled=!player.getAudioFile?.()&&!score.videoId;
+    $('inspectSource').title=$('inspectSource').disabled?'원곡 파일을 먼저 연결해 주세요.':'선택한 마디를 원곡과 함께 재생';
+    $('inspectorFeedback').textContent=feedback;
+    for(const group of $('deskBars').querySelectorAll('[data-note-index]')){
+      const same=Number(group.closest('button').dataset.bar)===bar&&notes[Number(group.dataset.noteIndex)]===n;
+      if(same)group.setAttribute('data-selected','true');else group.removeAttribute('data-selected');
+    }
+  }
+  $('inspectCurrent').addEventListener('click',()=>inspect(deskFirst,null));
+  $('closeInspector').addEventListener('click',()=>{hideInspector();$('inspectCurrent').focus();});
+  $('inspectNoteSelect').addEventListener('change',e=>{if(selection)inspect(selection.bar,Number(e.target.value));});
+  $('inspectGuide').addEventListener('click',async()=>{
+    if(!selection)return;
+    const n=selection.score.measures[selection.bar-1].notes[selection.level].find(n=>n.beat===selection.beat);
+    stopPreview();try{await player.auditionPitch(n.midi);if(player.getState().guideVolume===0)$('inspectorFeedback').textContent='가이드 볼륨을 올리면 이 음을 들을 수 있어요.';}
+    catch(error){$('inspectorFeedback').textContent=error.message;}
+  });
+  $('inspectSource').addEventListener('click',()=>{
+    if(!selection)return;
+    const bar=selection.bar;stopPreview();
+    player.pause();player.setLoopRange({startBar:bar,endBar:bar,enabled:true,seekToStart:true});
+    $('songPlayBtn').click();
+  });
+  const applyCorrection=async delta=>{
+    const target=selection;if(!target)return;
+    try{
+      const result=await window.BassGenerator.applyPitchReview(target,delta);
+      const changed=delta?'음높이를 수정했어요.':'이 음을 확인했어요.';
+      inspect(target.bar,target.beat,changed+(result.saved?' 내 보관함에 저장했어요.':result.auto?' 보관함 저장에 실패했어요. 악보 프로젝트로 내보낼 수 있어요.':' 저장하려면 보관함에 추가하세요.'));
+    }catch(error){$('inspectorFeedback').textContent=error.message;}
+  };
+  for(const button of $('noteInspector').querySelectorAll('[data-pitch-delta]'))button.addEventListener('click',()=>applyCorrection(Number(button.dataset.pitchDelta)));
+  $('confirmPitch').addEventListener('click',()=>applyCorrection(0));
   function renderDesk(score,state) {
     const first=Number($('firstNoteBtn').dataset.bar)||1;
     const cue=!state.playing && state.currentBar===1 && first>1 && !state.loop;
@@ -89,13 +183,20 @@
     for(let i=start;i<=Math.min(start+1,score.measures.length);i++){
       const source=document.querySelector('.measure-card[data-bar="'+i+'"] svg');
       if(!source)continue;
-      const button=document.createElement('button');button.type='button';
+      const button=document.createElement('button');button.type='button';button.dataset.bar=i;
       const title=document.createElement('span');title.textContent=i+'마디';button.append(title);
       const svg=source.cloneNode(true);
       svg.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
       svg.querySelectorAll('.playhead').forEach(el=>el.remove());
       button.append(svg);button.setAttribute('aria-label',i+'마디 선택');
-      button.addEventListener('click',()=>{player.seekBar(i);});
+      button.addEventListener('click',event=>{
+        const group=event.target.closest?.('[data-note-index]');
+        if(group){
+          const n=score.measures[i-1].notes[state.level][Number(group.dataset.noteIndex)];
+          if(n?.type==='note'){player.pause();player.seekNote(i,n.beat);inspect(i,n.beat);return;}
+        }
+        player.seekBar(i);
+      });
       bars.append(button);
     }
   }
@@ -105,7 +206,9 @@
   });
   function render() {
     const score=player.getScore(), state=player.getState(), n=score.measures.length;
+    if(state.playing&&preview)stopPreview();
     if (score!==lastScore || state.level!==lastLevel) {
+      if(selection)hideInspector();
       const key=keyFor(score);
       if(key!==storageKey){
         storageKey=key;pendingStart=null;message('');
@@ -156,7 +259,7 @@
     if(idx<0)idx=0;
     const note=reviewNotes[idx];lastReview=idx;
     player.pause();player.setLoopRange({startBar:note.bar,endBar:note.bar,enabled:true});
-    player.seekNote(note.bar,note.beat);
+    player.seekNote(note.bar,note.beat);inspect(note.bar,note.beat);
     message(note.bar+'마디 · '+Number((1+note.beat*score.meter[1]/4).toFixed(2))+'박 · '+(score.tuning.length-note.string)+'번 줄 '+note.fret+'프렛. 재생하면 이 마디를 반복해요.');
   });
   $('sessionStrings').addEventListener('change',async event=>{

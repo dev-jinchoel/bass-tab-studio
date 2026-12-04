@@ -115,7 +115,8 @@
   function updateSongMetadata() {
     const set=(id,value)=>{if($(id))$(id).textContent=value;};
     const sample=isSampleScore();
-    const notice=typeof S.provenance?.sessionNote==='string'?S.provenance.sessionNote.slice(0,450).replace(/\d현 표준 튜닝/,S.tuning.length+'현 표준 튜닝'):sample?'코드 진행을 바탕으로 새로 쓴 연습용 베이스 반주입니다. 원곡 베이스의 완전 채보가 아닙니다.':'음원의 낮은 음역을 추정한 자동 타브 초안입니다. 원곡과 비교해 음높이·박자·운지를 확인하고 수정해 주세요.';
+    const separation=S.provenance?.source?.separation;
+    const notice=separation?S.provenance.precision:typeof S.provenance?.sessionNote==='string'?S.provenance.sessionNote.slice(0,450).replace(/\d현 표준 튜닝/,S.tuning.length+'현 표준 튜닝'):sample?'코드 진행을 바탕으로 새로 쓴 연습용 베이스 반주입니다. 원곡 베이스의 완전 채보가 아닙니다.':'음원의 낮은 음역을 추정한 자동 타브 초안입니다. 원곡과 비교해 음높이·박자·운지를 확인하고 수정해 주세요.';
     set('songTitle',S.title);set('songOriginalTitle',S.originalTitle||'');set('songArtist',S.artist||'내 음원');
     if($('songArtistSeparator'))$('songArtistSeparator').hidden=!S.originalTitle;
     if($('songArtist'))$('songArtist').lang=sample?'ja':'ko';
@@ -126,7 +127,7 @@
       $('tuningDiagram').innerHTML=stringNames().map((name,i)=>`<span>${name}<small>${S.tuning.length-i}번 줄</small></span>`).join('');
       $('tuningDiagram').setAttribute('aria-label',`${S.tuning.length}현 표준 튜닝 ${tuningNames().join(' ')}`);
     }
-    set('songKind',S.provenance?.sessionKind?String(S.provenance.sessionKind).slice(0,75):sample?'곡에 맞춘 연습용 편곡':'음원에서 만든 자동 타브 초안');
+    set('songKind',separation==='browser-ai'?'AI 베이스 분리 채보':separation==='paired-stem'?'베이스 파일 채보':S.provenance?.sessionKind?String(S.provenance.sessionKind).slice(0,75):sample?'곡에 맞춘 연습용 편곡':'음원에서 만든 자동 타브 초안');
     set('scoreProvenance',notice);set('scoreComposer',S.provenance?.sessionKind?'원곡 대조용 초안':sample?'作曲 · いよわ':'자동 저음 분석 · 확인 후 연주');
     set('printMeta',`${S.title}${S.artist?' / '+S.artist:''}\n${S.tuning.length}현 베이스 ${tuningNames().join('–')} · ${meter[0]}/${meter[1]} · ♩ = ${S.bpm} · ${S.measures.length}마디\n${notice}\n운지·연주법 표시는 연습을 위한 제안입니다.`);
     set('currentTechniqueHint','왼손·오른손 표시는 연습을 위한 제안이며, 원곡 연주 기법을 자동 판별한 결과는 아니에요.');
@@ -195,6 +196,10 @@
           }
           if(Number.isFinite(n.confidence))note.confidence=clamp(n.confidence,0,1);
           if(n.edited)note.edited=true;
+          if(n.tuplet===3&&[1/3,2/3].some(d=>Math.abs(d-n.duration)<1e-6))note.tuplet=3;
+          if(n.reviewed===true)note.reviewed=true;
+          if(Number.isFinite(n.sourceStart)&&n.sourceStart>=0&&n.sourceStart<=7200)note.sourceStart=n.sourceStart;
+          if(['pitch_disagreement','weak_attack','grid_shift'].includes(n.reviewReason))note.reviewReason=n.reviewReason;
           if(n.tieFromPrevious)note.tieFromPrevious=true;
           if(n.tieToNext)note.tieToNext=true;
           return note;
@@ -297,10 +302,11 @@
     }
   }
   function rhythm(n,x,y=205) {
-    const d=n.duration;
-    if(n.type==='rest') return `<text x="${x}" y="${y}" class="tab-rest" text-anchor="middle">쉼</text>`;
+    const d=n.tuplet===3?n.duration*1.5:n.duration;
+    const triplet=n.tuplet===3?`<text x="${x}" y="${y+14}" font-size="13" text-anchor="middle" fill="#53405c">3</text>`:'';
+    if(n.type==='rest') return triplet+ `<text x="${x}" y="${y}" class="tab-rest" text-anchor="middle">쉼</text>`;
     const hollow=d>=2, stem=d<4;
-    let out=`<ellipse cx="${x}" cy="${y}" rx="5.5" ry="3.7" transform="rotate(-20 ${x} ${y})" fill="${hollow?'#fffef8':'#283128'}" stroke="#283128" stroke-width="1.5"/>`;
+    let out=triplet+`<ellipse cx="${x}" cy="${y}" rx="5.5" ry="3.7" transform="rotate(-20 ${x} ${y})" fill="${hollow?'#fffef8':'#283128'}" stroke="#283128" stroke-width="1.5"/>`;
     if(stem)out+=`<path d="M ${x+5} ${y-1} V ${y-25}" stroke="#283128" stroke-width="1.4"/>`;
     const dotted=[.375,.75,1.5,3].some(v=>Math.abs(v-d)<.01);
     const base=dotted?d/1.5:d;
@@ -309,9 +315,10 @@
     if(dotted)out+=`<circle cx="${x+11}" cy="${y-1}" r="1.7" fill="#283128"/>`;
     return out;
   }
-  function needsPitchReview(note) {
-    const threshold=S.provenance?.sessionKind ? .82 : .92;
-    return note.type==='note'&&!note.edited&&!note.tieFromPrevious&&Number.isFinite(note.confidence)&&note.confidence<threshold;
+  function needsPitchReview(note,score=S) {
+    const threshold=score.provenance?.sessionKind ? .82 : .92;
+    return note.type==='note'&&!note.edited&&!note.reviewed&&!note.tieFromPrevious&&
+      (Boolean(note.reviewReason)||Number.isFinite(note.confidence)&&note.confidence<threshold);
   }
   function svgMeasure(m) {
     const left=56,width=600,count=S.tuning.length,names=stringNames(),top=70,bottom=top+(count-1)*28;
@@ -333,7 +340,7 @@
       const x=left+n.beat/beatsPerBar*width,y=ys[n.string??0];
       if(n.type==='rest'){a+=rhythm(n,x,rhythmY);return;}
       const end=Math.min(653,x+n.duration/beatsPerBar*width-8);
-      a+=`<g class="note-group" data-review="${needsPitchReview(n)}" id="note-${m.index}-${i}" data-midi="${n.midi??''}">`;
+      a+=`<g class="note-group" data-review="${needsPitchReview(n)}" data-note-index="${i}" id="note-${m.index}-${i}" data-midi="${n.midi??''}">`;
       if(end>x+16)a+=`<line x1="${x+12}" y1="${y+9}" x2="${end}" y2="${y+9}" class="tab-duration"/>`;
       const noteWidth=Math.min(n.fret>=10?44:32,minimumStep-3),fretFont=Math.min(32,(minimumStep-7)/(n.fret>=10?1.15:.62));
       a+=`<rect class="note-bg" x="${x-noteWidth/2}" y="${y-18}" width="${noteWidth}" height="36" rx="6" fill="#fffef8"/><text x="${x}" y="${y+7}" class="tab-fret" style="font-size:${fretFont}px" text-anchor="middle">${n.type==='ghost'?'×':n.fret}</text>`;
@@ -506,9 +513,9 @@
     clickBus=ctx.createGain();clickBus.gain.value=state.metronome?state.clickVolume/100:0;clickBus.connect(runBus);
     countInBus=ctx.createGain();countInBus.gain.value=state.clickVolume/100;countInBus.connect(runBus);
   }
-  function tone(n,when,duration) {
-    if(!runBus)return;
-    const env=ctx.createGain();env.connect(guideBus);
+  function tone(n,when,duration,output=guideBus) {
+    if(!output)return;
+    const env=ctx.createGain();env.connect(output);
     const length=Math.max(.055,duration*.9), velocity=(n.velocity||.72)*.72;
     if(n.type==='ghost') {
       const b=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.07),ctx.sampleRate),v=b.getChannelData(0);
@@ -1080,6 +1087,14 @@
   updateSongMetadata();renderNav();renderScore();updateTempo();wire();applyMix();updateSongButton();readyMixStatus();
   for(const id of ['audioOffset','offsetEarlierBtn','offsetLaterBtn','offsetResetBtn'])if($(id))$(id).disabled=true;
   // Public deterministic data for downloaded MIDI and transparent score provenance.
-  window.BassPractice={needsPitchReview,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
+  async function auditionPitch(midi){
+    if(inputCaptureActive||!Number.isInteger(midi)||midi<0||midi>127)return;
+    pause();await ensureAudio();
+    if(inputCaptureActive)return;
+    const output=ctx.createGain();output.gain.value=state.guideVolume/100;output.connect(master);
+    tone({midi,type:'note',velocity:.8},ctx.currentTime+.015,.64,output);
+    setTimeout(()=>output.disconnect(),900);
+  }
+  window.BassPractice={needsPitchReview,auditionPitch,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
     seekBar:n=>seek(startOf(clamp(Math.round(Number(n)||1),1,S.measures.length))),midiBytes};
 })();

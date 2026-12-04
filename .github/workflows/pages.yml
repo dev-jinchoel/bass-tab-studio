@@ -23,6 +23,8 @@ jobs:
       - name: Validate audio, score, library, and player behavior
         run: |
           node tools/check-session-scores.cjs
+          node tools/check-transcription-accuracy.cjs
+          node tools/check-accuracy-workflow.cjs
           node tools/check-audio-analysis.cjs
           node tools/check-multistring-analysis.cjs
           node tools/check-player.cjs

@@ -18,7 +18,7 @@
   const text = (x,y,value,extra='') => `<text x="${num(x)}" y="${num(y)}" ${extra}>${esc(value)}</text>`;
   const line = (x1,y1,x2,y2,extra='') => `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" ${extra}/>`;
   const isDotted = d => [0.375,0.75,1.5,3].some(v=>Math.abs(v-d)<0.001);
-  const baseDuration = d => isDotted(d)?d/1.5:d;
+  const baseDuration = d => Math.abs(d-1/3)<1e-6?.5:Math.abs(d-2/3)<1e-6?1:isDotted(d)?d/1.5:d;
   const flagsFor = d => baseDuration(d)<=0.25?2:baseDuration(d)<1?1:0;
   const glyphWidth = n => n.type==='rest'?16:n.type==='ghost'?17:String(n.fret).length*11.5+4;
   const textUnits=value=>Array.from(String(value||'')).reduce((sum,c)=>sum+(c.charCodeAt(0)>255?2:1),0);
@@ -122,6 +122,7 @@
     notes.forEach((n,i)=>{
       const nx=layout.xs[i],fy=y+(count-1-(n.string??0))*STRING_GAP;
       out+=`<g class="fs-event" data-note-index="${i}" data-type="${n.type}" data-beat="${n.beat}" data-duration="${n.duration}"${n.type!=='rest'?` data-string="${n.string}" data-fret="${n.fret}"`:''}>`;
+      if(n.tuplet===3)out+=text(nx,y-17,'3','font-size="12" font-style="italic" text-anchor="middle" fill="#322d3a"');
       if(n.type==='rest')out+=restMark(notes.length===1&&Math.abs(n.duration-barBeats)<.001?{duration:4}:n,nx,y);
       else {
         const number=n.type==='ghost'?'×':n.fret,w=glyphWidth(n);
