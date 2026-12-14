@@ -160,3 +160,11 @@ body.practice-focus .session-map,body.practice-focus .quick-presets:not([open]){
 .precision-setup select{width:100%;min-height:42px;background:#24222c;color:#f6efff;border:1px solid #80728d;border-radius:6px;padding:6px 10px}
 .precision-setup p{color:#d6cde1;font-size:.94rem;line-height:1.55;margin:0}
 @media(max-width:650px){.precision-setup{grid-template-columns:1fr;gap:7px}}
+
+.review-priority{margin:.65rem 0;padding:.65rem .8rem;border:1px solid #8b8294;border-radius:.65rem}
+.review-priority summary{cursor:pointer;font-weight:700;min-height:28px}
+#publicReviewBars{display:flex;flex-wrap:wrap;gap:.45rem}
+#publicReviewBars button,#publicReviewCheck,#publicBackTop{min-height:44px;padding:.45rem .7rem;border:1px solid #65606e;border-radius:.55rem;background:#faf8fc;color:#242431}
+#publicBackTop{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));z-index:35;box-shadow:0 2px 8px #0003}
+#publicBackTop[hidden],#publicReviewEmpty[hidden],body:has(dialog[open]) #publicBackTop{display:none}
+@media print{.review-priority,#publicBackTop{display:none!important}}

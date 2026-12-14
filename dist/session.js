@@ -77,6 +77,105 @@
   const nameOf=midi=>noteNames[midi%12]+(Math.floor(midi/12)-1);
   const beatOf=(beat,score)=>Number((1+beat*score.meter[1]/4).toFixed(2));
   let preview=null;
+  const reviewList=$('publicReviewBars'),reviewBlank=$('publicReviewEmpty'),reviewCheck=$('publicReviewCheck');
+  const reviewAligned=$('publicReviewAligned'),reviewMessage=$('publicReviewResult'),topButton=$('publicBackTop');
+  let checkVersion=0, reviewAudioFile=null, worker=null, cancelRange=null;
+  let audioCacheFile=null,audioCache=null;
+  function clearNoteCheck(){
+    checkVersion++;cancelRange?.();cancelRange=null;worker?.terminate();worker=null;
+    if(reviewCheck)reviewCheck.disabled=false;
+    if(reviewMessage)reviewMessage.textContent='';
+    if(reviewAligned)reviewAligned.checked=false;
+  }
+  function updatePriority(){
+    if(!reviewList)return;
+    const buckets=new Map();
+    for(const entry of reviewNotes){
+      if(!buckets.has(entry.bar))buckets.set(entry.bar,[]);
+      buckets.get(entry.bar).push(entry);
+    }
+    const sorted=[...buckets].sort((a,b)=>b[1].length-a[1].length||a[0]-b[0]).slice(0,5);
+    reviewBlank.hidden=sorted.length>0;
+    reviewList.replaceChildren(...sorted.map(([bar,entries])=>{
+      const first=entries[0], control=document.createElement('button');
+      control.type='button';control.textContent=bar+'마디 · '+entries.length+'음';
+      control.addEventListener('click',()=>{
+        player.pause();player.setLoopRange({startBar:bar,endBar:bar,enabled:true});
+        player.seekNote(bar,first.beat);inspect(bar,first.beat);
+        $('inspectNoteSelect').focus({preventScroll:true});
+      });
+      return control;
+    }));
+  }
+  const onScroll=()=>{
+    if(topButton)topButton.hidden=window.scrollY<Math.max(250,window.innerHeight*.65);
+  };
+  if(topButton){
+    window.addEventListener('scroll',onScroll,{passive:true});window.addEventListener('resize',onScroll);
+    topButton.addEventListener('click',()=>{
+      const anchor=document.querySelector('#studioTop a');
+      anchor?.focus({preventScroll:true});
+      window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    });
+    onScroll();
+  }
+  async function loadReviewAudio(file){
+    if(audioCacheFile===file&&audioCache)return audioCache;
+    if(file.size>100*1024*1024)throw new Error('100MB보다 작은 음원으로 확인해 주세요.');
+    const Decode=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+    if(!Decode)throw new Error('이 브라우저에서는 재분석을 지원하지 않아요.');
+    const audio=await new Decode(1,1,22050).decodeAudioData(await file.arrayBuffer());
+    if(audio.duration>480)throw new Error('8분 이하 음원을 선택해 주세요.');
+    if(file===player.getAudioFile()){audioCacheFile=file;audioCache=audio;}
+    return audio;
+  }
+  function queryPitch(payload){
+    return new Promise((resolve,reject)=>{
+      const w=new Worker(new URL('./review-range-worker.js?v=20261214',document.baseURI));worker=w;
+      const finish=(fn,value)=>{clearTimeout(timer);w.terminate();if(worker===w){worker=null;cancelRange=null;}fn(value);};
+      const timer=setTimeout(()=>finish(reject,new Error('재분석이 지연됐어요. 다시 시도해 주세요.')),10000);
+      cancelRange=()=>finish(resolve,{midi:null});
+      w.onmessage=({data})=>finish(resolve,data);
+      w.onerror=()=>finish(reject,new Error('이 구간을 재분석하지 못했어요.'));
+      w.postMessage(payload,[payload.samples.buffer]);
+    });
+  }
+  reviewAligned?.addEventListener('change',()=>{
+    if(!reviewAligned.checked){clearNoteCheck();}
+  });
+  reviewCheck?.addEventListener('click',async()=>{
+    if(!selection)return;
+    const file=player.getAudioFile();
+    if(!file){reviewMessage.textContent='먼저 원곡 파일을 연결해 주세요. 영상 링크만으로는 확인할 수 없어요.';return;}
+    if(!reviewAligned.checked){reviewMessage.textContent='같은 녹음인지 확인하고 시작 위치를 맞춘 뒤 체크해 주세요.';return;}
+    const target=selection,offset=player.getPlaybackSettings().offsets?.local||0;
+    const note=target.score.measures[target.bar-1].notes[target.level].find(n=>n.type==='note'&&n.beat===target.beat);
+    if(!note)return;
+    const seq=++checkVersion;
+    const beat=60/target.score.bpm;
+    const t=target.score.firstDownbeat+((target.bar-1)*target.score.meter[0]*4/target.score.meter[1]+note.beat)*beat+offset;
+    const duration=beat*note.duration;
+    if(!Number.isFinite(duration)||duration<=0){reviewMessage.textContent='이 음의 길이를 확인하지 못했어요.';return;}
+    reviewCheck.disabled=true;reviewMessage.textContent='로컬 음원을 재분석하고 있어요…';
+    try{
+      const audio=await loadReviewAudio(file);
+      if(seq!==checkVersion||selection!==target||player.getAudioFile()!==file)return;
+      if(t<0||t>=audio.duration)throw new Error('선택한 음이 파일 범위를 벗어났어요. 원곡 시작 위치를 확인해 주세요.');
+      const rate=audio.sampleRate, from=Math.max(0,Math.floor((t-.22)*rate)), to=Math.min(audio.length,Math.ceil((t+Math.min(duration,1.5)+.24)*rate));
+      const left=audio.getChannelData(0), right=audio.numberOfChannels>1?audio.getChannelData(1):null;
+      const pick=right?BassAnalyzer.preferredBassChannel(left.subarray(from,to),right.subarray(from,to),rate):0;
+      const samples=Float32Array.from(left.subarray(from,to),(v,i)=>pick===1?right[from+i]:pick===null?(v+right[from+i])*.5:v);
+      const found=await queryPitch({samples,rate,strings:target.score.tuning.length,start:t-from/rate,end:Math.min(t+duration,audio.duration)-from/rate});
+      if(seq!==checkVersion||selection!==target||file!==player.getAudioFile())return;
+      if((player.getPlaybackSettings().offsets?.local||0)!==offset){reviewMessage.textContent='시작 위치가 바뀌었어요. 다시 확인해 주세요.';return;}
+      if(found.error)throw new Error(found.error);
+      reviewMessage.textContent=found.midi===null?'뚜렷한 음높이 후보가 없어요. 원곡을 직접 비교해 보세요.':
+        found.midi===note.midi?'악보와 같은 음높이 후보가 나왔어요. 박자와 운지는 직접 확인해 주세요.':
+        '후보 '+nameOf(found.midi)+' · 악보 '+nameOf(note.midi)+'. 원음과 가이드로 확인하세요. 악보는 바꾸지 않았어요.';
+    }catch(error){if(seq===checkVersion)reviewMessage.textContent=error.message||'다른 음원 파일로 다시 확인해 주세요.';}
+    finally{if(seq===checkVersion)reviewCheck.disabled=false;}
+  });
+
   function stopPreview(){
     if(!preview)return;
     const {audio,url,timer}=preview;preview=null;
@@ -107,7 +206,7 @@
   $('inspectClip').addEventListener('click',()=>previewFile(player.getAudioFile(),player.getPlaybackSettings().offsets?.local||0));
   window.addEventListener('pagehide',stopPreview);
   function hideInspector(){
-    stopPreview();selection=null;$('noteInspector').hidden=true;$('inspectorFeedback').textContent='';
+    stopPreview();clearNoteCheck();selection=null;$('noteInspector').hidden=true;$('inspectorFeedback').textContent='';
     for(const group of $('deskBars').querySelectorAll('[data-selected]'))group.removeAttribute('data-selected');
   }
   function inspect(bar,beat,feedback=''){
@@ -115,7 +214,7 @@
     const notes=score.measures[bar-1]?.notes[state.level]||[];
     const n=notes.find(n=>n.type==='note'&&(beat==null||Math.abs(n.beat-beat)<1e-7));
     if(!n){hideInspector();message(bar+'마디에는 확인할 연주음이 없어요.');return;}
-    stopPreview();selection={bar,beat:n.beat,level:state.level,score};
+    stopPreview();clearNoteCheck();selection={bar,beat:n.beat,level:state.level,score};
     $('noteInspector').hidden=false;
     $('inspectorLocation').textContent=levels[state.level]+' · '+bar+'마디 '+beatOf(n.beat,score)+'박';
     $('inspectorTitle').textContent=nameOf(n.midi)+' · '+(score.tuning.length-n.string)+'번 줄 '+n.fret+'프렛';
@@ -207,6 +306,7 @@
   function render() {
     const score=player.getScore(), state=player.getState(), n=score.measures.length;
     if(state.playing&&preview)stopPreview();
+    if(reviewAudioFile!==player.getAudioFile()){reviewAudioFile=player.getAudioFile();audioCache=null;audioCacheFile=null;clearNoteCheck();}
     if (score!==lastScore || state.level!==lastLevel) {
       if(selection)hideInspector();
       const key=keyFor(score);
@@ -228,6 +328,7 @@
       }
       reviewNotes=[];
       for(const m of score.measures)for(const n of m.notes[state.level])if(player.needsPitchReview(n))reviewNotes.push({bar:m.index,beat:n.beat,string:n.string,fret:n.fret});
+      updatePriority();
       lastReview=-1;$('reviewPitch').hidden=!reviewNotes.length;
       $('reviewPitch').textContent='다시 들을 음 · '+reviewNotes.length;
       lastScore=score; lastLevel=state.level;

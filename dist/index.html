@@ -28,8 +28,8 @@
   <script src="./practice-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./collection-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./workspace-ui.js?v=20261204-accuracy5" defer></script>
-  <link rel="stylesheet" href="./session.css?v=20261204-accuracy5">
-  <script src="./session.js?v=20261204-accuracy5" defer></script>
+  <link rel="stylesheet" href="./session.css?v=public-review-20261214">
+  <script src="./session.js?v=public-review-20261214" defer></script>
 </head>
 <body data-workspace-view="practice" data-score-view="cards">
   <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -97,11 +97,22 @@
         <div class="desk-score-head"><div><span id="deskSection"></span><h2 id="deskTitle">연주할 마디</h2></div>
           <div class="desk-buttons"><button type="button" id="reviewPitch" hidden>다시 들을 음</button><button class="desk-start" type="button" id="inspectCurrent" aria-label="현재 마디의 음을 골라 확인">음 골라 듣기</button><button class="desk-start" type="button" id="deskStart">여기서 재생</button></div></div>
         <div class="desk-bars" id="deskBars"></div>
+        <details class="review-priority" id="publicReviewPriority">
+          <summary>타브 정확도 높이기 · 먼저 들어볼 마디</summary>
+          <p>검토 표시가 많은 순서예요. 표시가 있다고 틀린 음은 아니에요.</p>
+          <div id="publicReviewBars"></div>
+          <p id="publicReviewEmpty" hidden>이 난이도에는 검토 표시가 없어요. 악보에서 음을 직접 골라 확인할 수 있어요.</p>
+        </details>
         <div class="note-inspector" id="noteInspector" hidden role="region" aria-labelledby="inspectorTitle">
           <div class="inspector-head"><div><span id="inspectorLocation"></span><h3 id="inspectorTitle">음 확인</h3></div><button type="button" id="closeInspector" aria-label="음 확인 닫기">닫기</button></div>
           <p id="inspectorReason"></p>
           <div class="inspector-row"><label for="inspectNoteSelect">확인할 음</label><select id="inspectNoteSelect"></select><button type="button" id="inspectGuide">이 음 듣기</button><button type="button" id="inspectStem" hidden>분리 베이스 듣기</button><button type="button" id="inspectClip" hidden>원곡 한 음 듣기</button><button type="button" id="inspectSource">원곡과 마디 반복</button></div>
           <div class="inspector-row pitch-adjust"><span>음정 수정</span><button type="button" data-pitch-delta="-12">−1옥타브</button><button type="button" data-pitch-delta="-1">−반음</button><button type="button" data-pitch-delta="1">+반음</button><button type="button" data-pitch-delta="12">+1옥타브</button><button id="confirmPitch" type="button">이 음 확인 완료</button></div>
+          <div class="inspector-row">
+            <label><input id="publicReviewAligned" type="checkbox"> 같은 녹음이고 시작 위치를 맞췄어요</label>
+            <button type="button" id="publicReviewCheck">선택한 음 재분석</button>
+          </div>
+          <p id="publicReviewResult" role="status" aria-live="polite"></p>
           <p id="inspectorFeedback" role="status" aria-live="polite"></p>
         </div>
       </section>
@@ -320,5 +331,6 @@
     </main>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <button type="button" id="publicBackTop" hidden>↑ 맨 위로</button>
 </body>
 </html>
