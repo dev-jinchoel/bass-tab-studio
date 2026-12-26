@@ -111,6 +111,8 @@ class Element {
     this.listeners.get(type).push(fn);
   }
   querySelectorAll(selector) { return selector === 'tr' ? this.rows : []; }
+  closest(selector) {return this.parentElement?.selector===selector?this.parentElement:null;}
+  before(node) {node.nextElementSibling=this;}
   scrollIntoView() {}
   focus() {}
   click() { return this.dispatch('click'); }
@@ -129,6 +131,10 @@ async function harness({youtube=true,realAnalysis=false,serviceUrl=''}={}) {
   const youtubeInput={callbacks:null,opened:[],cancels:0,locks:[],locked:false};
   const serviceInput={requests:[]};
   const el = id => { if (!elements.has(id)) elements.set(id, new Element(id)); return elements.get(id); };
+  for(const [id,selector] of [['audioDropZone','.builder-inputs'],['generatorYoutube','.lead-url']]){
+    el(id).parentElement=new Element();el(id).parentElement.selector=selector;
+  }
+
   el('generatorMeter').value = '4/4'; el('generatorMode').value = 'mixed';
   el('editorLevel').value = 'beginner'; el('rememberProject').checked = true;el('rememberAudio').checked=true;
   el('generatorStrings').value='4';el('generatorPlayStyle').value='fingerstyle';el('generatorHandSpan').value='compact';
@@ -204,7 +210,10 @@ async function harness({youtube=true,realAnalysis=false,serviceUrl=''}={}) {
     queueMicrotask(() => { request.onupgradeneeded?.(); request.onsuccess?.(); });
     return request;
   }};
+  let loopProject=null;
   const BassPractice = {
+    getLoopProject:()=>loopProject,setLoopProject:value=>{loopProject=value;},
+    validatePlaybackSettings:value=>copy(value),validateScore:value=>copy(value),
     getScore: () => currentScore, getState: () => ({...state}), getAudioFile: () => attachedFile,
     getPlaybackSettings:()=>({source:state.source,offsets:{local:state.offset,youtube:0},tempo:state.tempo,level:state.level}),
     setInputCaptureActive(value){youtubeInput.locked=Boolean(value);youtubeInput.locks.push(Boolean(value));},
@@ -234,6 +243,8 @@ async function harness({youtube=true,realAnalysis=false,serviceUrl=''}={}) {
   let libraryId=0;
   const libraryMeta=new Map();
   const BassTabLibrary={
+    loopKey:require('../dist/tab-library.js').loopKey,
+    readLoops:(_score,project)=>project?.savedLoops??[],
     async list({includeTrash=false}={}){return [...libraryMeta.values()].filter(row=>includeTrash||!row.trashedAt).reverse();},
     async get(id){return libraryMeta.get(id)?.trashedAt?null:storage.get(id)||null;},
     async save(data,{id=null,saveAudio=false}={}){
