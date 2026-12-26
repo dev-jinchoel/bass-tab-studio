@@ -179,6 +179,23 @@ check('3/4, 4/4, 6/8, and 7/8 scores tile every bar with real notes and rests',(
     assert.equal(score.referenceDuration,chromaticAnalysis.duration);
   }
 });
+check('Lowest playable note survives meter changes at both file edges',()=>{
+  for(const strings of [4,5,6]){
+    const lowest=strings===4?28:23;
+    const events=[[0,.36,lowest],[.69,1.04,lowest+7],[2.19,2.62,lowest]];
+    const raw={duration:2.62,events:events.map(([start,end,midi])=>({start,end,midi,confidence:.96}))};
+    for(const meter of [[3,4],[4,4],[6,8],[7,8]]){
+      const score=Analyzer.compose(raw,{bpm:109,firstDownbeat:0,meter,stringCount:strings,rhythmGrid:'straight'});
+      validateScore(score,[lowest,lowest+7]);
+      const notes=score.measures.flatMap(m=>m.notes.advanced).filter(n=>n.type==='note');
+      assert.equal(score.tuning.length,strings);
+      for(const note of [notes[0],notes.at(-1)]){
+        assert.equal(note.midi,lowest);
+        assert.equal(note.fret,0);
+      }
+    }
+  }
+});
 check('Coarse difficulty levels omit fast detail without inventing pitches',()=>{
   const events=Array.from({length:24},(_,i)=>({start:.2+i*.125,end:.2+i*.125+.105,midi:[28,31,33,38][i%4],confidence:.94,velocity:.7}));
   const score=Analyzer.compose({events,duration:3.4,bpm:120,firstDownbeat:.2,meter:[4,4]});

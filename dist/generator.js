@@ -8,6 +8,7 @@
   const repertoire=window.BassRepertoire||{};
   let activeRelease=null;
   const levels={beginner:'초급',intermediate:'중급',advanced:'상급'};
+  let reviewInput=null;
   let selectedStem=null,reviewStemFile=null,inheritedVideo=null,inheritedMode=null;
   let selectedFile=null, projectFile=null, analysis=null, activeOptions=null, active=false;
   let worker=null, workerReject=null, workerTimer=null, metadataCancel=null, job=0, decodingContext=null, savedProject=null, activeProjectId=null, libraryRows=[], lastTrashedId=null;
@@ -36,11 +37,13 @@
     if(typeof CustomEvent==='function')window.dispatchEvent?.(new CustomEvent(kind==='library'?'bass-library-changed':kind==='editor'?'bass-editor-changed':'bass-generation-state',{detail}));
   }
   function openPractice(){if(typeof CustomEvent==='function')window.dispatchEvent?.(new CustomEvent('bass-open-workspace',{detail:{view:'practice'}}));}
+  let beforeManualEdit=null;
   function resetEditHistory(){editUndo.length=0;editRedo.length=0;notify('editor');}
   function rememberEdit(before,after,level,bar){
     const changes=[];
     before.measures.forEach((measure,index)=>{for(const key of Object.keys(levels)){const a=measure.notes[key],b=after.measures[index].notes[key];if(JSON.stringify(a)!==JSON.stringify(b))changes.push({bar:index+1,level:key,before:clone(a),after:clone(b)});}});
     if(!changes.length)return false;
+    beforeManualEdit??=clone(before);
     const metadata=value=>({levels:clone(value.levels),physicalGuidance:value.physicalGuidance?clone(value.physicalGuidance):null});
     const entry={level,bar,changes,beforeMeta:metadata(before),afterMeta:metadata(after)};entry.size=JSON.stringify(entry).length;
     editRedo.length=0;editUndo.push(entry);
@@ -116,7 +119,7 @@
     if(!active)$('generateTabBtn').textContent=captureButtonLabel();
   }
 
-  function status(message,kind='idle'){$('generationStatus').textContent=message;$('generationStatus').dataset.state=kind;activityMessage=message;notify('activity');}
+  function status(message,kind='idle'){$('separationRecovery').hidden=true;$('generationStatus').textContent=message;$('generationStatus').dataset.state=kind;activityMessage=message;notify('activity');}
   function busy(value){
     active=value;if(value)activityProgress=null;
     for(const id of ['generateTabBtn','generatorGrid','generatorPrecision','bassStemInput','clearStem','tapGridTempo','halveGridTempo','doubleGridTempo','demoAudioBtn','sampleSongBtn','resumeProjectBtn','projectImportInput','generatorAudioInput','generatorTitle','generatorYoutube','generatorBpm','generatorMeter','generatorStart','generatorMode','rebuildScoreBtn','saveMeasureBtn','listenEditorBarBtn','editorLevel','editorBar','exportProjectBtn','generatorStrings','generatorPlayStyle','generatorHandSpan','savedTabSelect','loadSavedTabBtn','saveTabBtn','saveTabCopyBtn','savedTabName','exportLibraryBtn','importLibraryInput','rememberAudio','deleteSavedTabBtn','undoDeleteTabBtn','youtubeSourceBtn','fileSourceBtn','youtubeFullBtn','youtubePartialBtn','youtubeRangeStart','youtubeRangeEnd'])if($(id))$(id).disabled=value;
@@ -132,6 +135,9 @@
     $('fileSourceBtn')?.setAttribute('aria-pressed',String(inputSource==='file'));
     if($('youtubeSourceIntro'))$('youtubeSourceIntro').hidden=inputSource!=='youtube';
     $('audioDropZone').hidden=inputSource!=='file';
+    const inputs=$('audioDropZone').closest('.builder-inputs');
+    const next=inputSource==='file'?$('generatorYoutube').closest('.lead-url'):$('precisionSetup');
+    if(inputs && next && inputs.nextElementSibling!==next)next.before(inputs);
     if($('stemSetup'))$('stemSetup').hidden=inputSource!=='file';
     if($('precisionSetup'))$('precisionSetup').hidden=false;renderPrecision();
     if($('youtubeInputLabel'))$('youtubeInputLabel').textContent=inputSource==='youtube'?'분석할 영상 주소':'함께 재생할 영상 · 선택';
@@ -282,21 +288,30 @@
   }
   function isolateInBrowser(audio,request){
     return new Promise((resolve,reject)=>{
-      const armTimeout=()=>{
+      const armTimeout=(progressFraction=0)=>{
         clearTimeout(workerTimer);
-        workerTimer=setTimeout(()=>reject(new Error('분리 작업의 진행 신호가 너무 오래 없어요. 짧은 구간이나 분리 파일을 선택해 주세요.')),10*60*1000);
+        const preparing=progressFraction<.30;
+        workerTimer=setTimeout(()=>reject(new Error(preparing?'분리 실행 파일 또는 모델을 준비하는 동안 응답이 멈췄어요.':'분리 작업에서 진행 응답을 받지 못했어요.')),preparing?60000:10*60*1000);
       };
       workerReject=reject;armTimeout();
       worker=new Worker(new URL('./stem-worker.mjs?v=20261204-accuracy5',document.baseURI),{type:'module'});
       worker.onmessage=e=>{
         const msg=e.data;if(request!==job||msg.id!==request)return;
-        if(msg.type==='progress'){armTimeout();progress(.05+.58*msg.progress,msg.stage);}
+        if(msg.type==='progress'){armTimeout(msg.progress);progress(.05+.58*msg.progress,msg.stage);}
         else if(msg.type==='error')reject(new Error(msg.message));
         else if(msg.type==='stem')resolve({samples:msg.samples,sampleRate:msg.sampleRate,duration:audio.duration});
       };
       worker.onerror=()=>reject(new Error('AI 모델을 실행하지 못했어요. 네트워크 연결을 확인하거나 빠른 채보·분리 파일을 선택해 주세요.'));
       const transfer=[audio.left.buffer];if(audio.right)transfer.push(audio.right.buffer);
       worker.postMessage({id:request,left:audio.left,right:audio.right},transfer);
+    }).catch(error=>{
+      if(request===job){
+        error.separationFailed=true;
+        if(/dynamically imported module|failed to fetch|networkerror/i.test(error.message)){
+          throw Object.assign(new Error('AI 분리에 필요한 실행 파일이나 모델을 불러오지 못했어요. 네트워크 연결을 확인해 주세요.'),{separationFailed:true});
+        }
+      }
+      throw error;
     }).finally(()=>{if(request===job){worker?.terminate();worker=null;clearTimeout(workerTimer);workerReject=null;}});
   }
   async function analyzeAudio(audio,file,options,request,source={}){
@@ -307,7 +322,7 @@
     const result=await new Promise((resolve,reject)=>{
       workerReject=reject;
       workerTimer=setTimeout(()=>reject(new Error('분석 시간이 길어지고 있어요. 더 짧은 구간으로 나누어 다시 시도해 주세요.')),180000);
-      worker=new Worker(new URL('./audio-analysis-worker.js?v=20261204-rests',document.baseURI));
+      worker=new Worker(new URL('./audio-analysis-worker.js?v=20261226e',document.baseURI));
       worker.onmessage=e=>{
         if(request!==job)return;
         const data=e.data;if(data.id!==request)return;
@@ -342,12 +357,19 @@
       result.score.analysis={...result.score.analysis,diagnostics:result.analysis.diagnostics};
       if(source.kind==='youtube-service'&&source.separation==='browser-ai')result.score.provenance.capture='링크로 준비한 음원을 이 기기에서 AI로 베이스 분리 후 채보했어요.';
     }
+    // Commit only after a usable result exists. Failed decoding or separation
+    // must not rewrite the open library entry.
+    $('cancelGenerationBtn').hidden=true;
     progress(.98,'악보를 구성하는 중');
+    await saveBeforeSwitch();
+    if(request!==job)return;
     window.BassPractice.setInputCaptureActive?.(false);
     await window.BassPractice.loadScore(result.score,{audioFile:file,source:'local'});
     if(request!==job)return;
     reviewStemFile=source.listenFile||null;
-    resetEditHistory();analysis=result.analysis;activeOptions={...options,bpm:result.score.bpm,firstDownbeat:result.score.firstDownbeat,youtubeStart:result.score.youtubeStart};projectFile=file;selectedFile=file;activeProjectId=null;activeRelease=null;
+    reviewInput=reviewStemFile?{original:file,file:reviewStemFile,label:source.separation==='browser-ai'?'HTDemucs 분리 트랙':'연결한 베이스 트랙'}:
+      soloInput()&&options.mode==='bass'?{original:file,file,label:'베이스 단독 입력'}:null;
+    beforeManualEdit=null;resetEditHistory();analysis=result.analysis;activeOptions={...options,bpm:result.score.bpm,firstDownbeat:result.score.firstDownbeat,youtubeStart:result.score.youtubeStart};projectFile=file;selectedFile=file;activeProjectId=null;activeRelease=null;
     if($('savedTabName'))$('savedTabName').value=result.score.title;
     if(source.kind==='youtube-tab')$('generatorFileInfo').textContent='유튜브에서 받은 소리 · '+audio.duration.toFixed(1)+'초 · 이 기기에서 사용';
     if(source.kind==='youtube-service')$('generatorFileInfo').textContent='링크에서 준비한 음원 · '+audio.duration.toFixed(1)+'초 · 이 기기에서 분석';
@@ -382,7 +404,7 @@
     const request=++job,controller=new AbortController(),manualTitle=Boolean($('generatorTitle').value.trim());
     linkAbortController=controller;busy(true);if($('scorePendingNotice'))$('scorePendingNotice').hidden=false;progress(null,'링크 자동 분석 서버를 확인하고 있어요.');window.BassPractice.pause();
     try{
-      await saveBeforeSwitch();if(request!==job)return;
+
       const result=await linkAudioSource.fetchAudio(options,{signal:controller.signal,onProgress:data=>{if(request===job){progress(data.progress,data.message);status(data.message);}}});
       if(request!==job)return;
       if(!manualTitle){options.title=result.title;automaticTitle=result.title;$('generatorTitle').value=result.title;}
@@ -405,7 +427,7 @@
       if(!youtubeSource){status('유튜브 소리 연결 기능을 불러오지 못했어요. 페이지를 새로고침하거나 음원 파일 방식을 사용해 주세요.','error');return;}
       const request=++job;busy(true);if($('scorePendingNotice'))$('scorePendingNotice').hidden=false;$('generationProgressWrap').hidden=true;window.BassPractice.setInputCaptureActive?.(true);
       try{
-        await saveBeforeSwitch();if(request!==job)return;
+
         pendingYoutubeOptions={...options,manualTitle:Boolean($('generatorTitle').value.trim())};
         await youtubeSource.open({...options,stereo:wantsAI()});
       }catch(e){if(request===job){pendingYoutubeOptions=null;youtubeSource.cancel();status(e.message,'error');finishGeneration(request);}}
@@ -414,7 +436,7 @@
     if(!selectedFile){status('먼저 분석할 음원 파일을 선택해 주세요. 유튜브 링크를 사용하려면 「유튜브 링크로 만들기」를 선택하세요.','error');return;}
     const request=++job,file=selectedFile;busy(true);if($('scorePendingNotice'))$('scorePendingNotice').hidden=false;progress(0,'음원 읽는 중');status('음원을 이 브라우저에서 읽고 있어요.');window.BassPractice.pause();
     try{
-      await saveBeforeSwitch();if(request!==job)return;
+
       const useAI=!selectedStem&&wantsAI();
       const audio=await decodeFile(file,request,{stereo:useAI});if(request!==job||!audio)return;
       const currentScore=window.BassPractice.getScore();
@@ -426,26 +448,55 @@
         if(Math.abs(stem.duration-audio.duration)>.35)throw new Error('두 파일의 길이가 '+Math.abs(stem.duration-audio.duration).toFixed(2)+'초 달라요. 같은 구간에서 앞뒤를 자르지 않고 내보낸 파일을 넣어 주세요.');
         await analyzeAudio(stem,file,{...options,mode:'bass'},request,{separation:'paired-stem',stemName:selectedStem.name,youtubeStart:retainedStart,timingAudio:audio,listenFile:selectedStem});
       }else await analyzePrepared(audio,file,options,request,{youtubeStart:retainedStart});
-    }catch(e){if(request===job)status(e.message||'음원 분석을 완료하지 못했어요.','error');}
+    }catch(e){
+      if(request===job){
+        status(e.message||'음원 분석을 완료하지 못했어요.','error');
+        if(e.separationFailed)$('separationRecovery').hidden=false;
+      }
+    }
     finally{finishGeneration(request);}
   }
   function showResult(){
     const score=window.BassPractice.getScore();$('generationResult').hidden=false;$('noteEditor').hidden=false;
     const count=analysis?.events?.length;
-    $('generationSummary').textContent=`${score.title} · ${score.tuning.length}현 · ${score.measures.length}마디 · ${score.meter.join('/')} · ${score.bpm} BPM${count?` · 감지된 저음 ${count}개`:''}`;
+    const separation=score.provenance?.source?.separation;
+    const sourceLabel=separation==='browser-ai'?'HTDemucs 분리':separation==='paired-stem'?'연결한 분리 베이스':score.analysis?.mode==='mixed'?'빠른 혼합 DSP':score.analysis?.mode==='bass'?'베이스 단독 분석':'';
+    $('generationSummary').textContent=`${score.title} · ${score.tuning.length}현 · ${score.measures.length}마디 · ${score.meter.join('/')} · ${score.bpm} BPM${count?` · 감지된 저음 ${count}개`:''}${sourceLabel?' · '+sourceLabel:''}`;
     const uncertain=reviewBars(score,'advanced').length;
     $('generationQuality').textContent=`${uncertain?`${uncertain}개 마디는 특히 확인이 필요해요. `:''}음높이는 자동 추정, 손가락·연주법 표시는 연습용 제안입니다. 원곡의 실제 연주법을 판별한 결과가 아니에요. 다른 악기의 저음과 박자도 확인해 주세요.${score.provenance?.rangeNotice?' '+score.provenance.rangeNotice:''}`;
     $('rebuildScoreBtn').disabled=!analysis||!!(selectedFile&&selectedFile!==projectFile);
     $('editorBar').innerHTML=score.measures.map(m=>`<option value="${m.index}">${m.index}마디</option>`).join('');
     $('editorLevel').value=window.BassPractice.getState().level;renderEditor();
   }
+  function restDivision(note,score,level){
+    if(note.type!=='rest')return 0;
+    const triplet=note.tuplet===3||(level==='advanced'&&score.analysis?.rhythmGrid==='triplet');
+    const divisions=triplet?3:4, ticks=note.duration*divisions;
+    return ticks>=2-1e-7&&Math.abs(ticks-Math.round(ticks))<1e-7?divisions:0;
+  }
+  function insertAtRestEdge(note,original,divisions,atEnd){
+    let ticks=Math.round(original.duration*divisions)-1;
+    const pieces=[];
+    for(const size of divisions===3?[12,9,6,3,2,1]:[16,12,8,6,4,3,2,1]){
+      while(ticks>=size){pieces.push({type:'rest',duration:size/divisions,edited:true});ticks-=size;}
+    }
+    note.duration=1/divisions;
+    if(atEnd)pieces.push(note);else pieces.unshift(note);
+    let cursor=original.beat;
+    for(const piece of pieces){
+      piece.beat=cursor;cursor+=piece.duration;
+      if(divisions===3&&piece.duration<1)piece.tuplet=3;
+    }
+    return pieces;
+  }
   function renderEditor(){
     const score=window.BassPractice.getScore(),level=$('editorLevel').value,bar=Number($('editorBar').value)||1;
     const notes=score.measures[bar-1]?.notes[level];if(!notes)return;
+    $('exportPreEdit').hidden=!beforeManualEdit;
     const beatUnit=4/score.meter[1],names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
     const strings=score.tuning.map((midi,i)=>`${names[midi%12]} · ${score.tuning.length-i}번`);
-    $('editorNotes').innerHTML=notes.map((n,i)=>`<tr data-edit-note="${i}"><td>${Number((1+n.beat/beatUnit).toFixed(2))}박</td><td><select data-edit-type aria-label="${i+1}번째 음 종류"><option value="note"${n.type==='note'?' selected':''}>연주음</option><option value="rest"${n.type==='rest'?' selected':''}>쉼표</option><option value="ghost"${n.type==='ghost'?' selected':''}>뮤트 ×</option></select></td><td><select data-edit-string aria-label="${i+1}번째 음 줄">${strings.map((s,j)=>`<option value="${j}"${(n.string??0)===j?' selected':''}>${s}</option>`).join('')}</select></td><td><input data-edit-fret type="number" min="0" max="24" step="1" value="${n.fret??0}" aria-label="${i+1}번째 음 프렛"></td><td><select data-edit-finger aria-label="${i+1}번째 음 왼손 손가락"><option value="">자동</option>${['0 · 개방현','1 · 검지','2 · 중지','3 · 약지','4 · 새끼'].map((label,j)=>`<option value="${j}"${n.leftFinger===j?' selected':''}>${label}</option>`).join('')}</select></td><td><select data-edit-technique aria-label="${i+1}번째 음 연주법">${[['finger','핑거'],['slap','슬랩 T'],['pop','팝 P'],['ghost','뮤트 ×'],['slide','슬라이드'],['hammer','해머온'],['pull','풀오프']].map(([value,label])=>`<option value="${value}"${(n.technique||(n.type==='ghost'?'ghost':'finger'))===value?' selected':''}>${label}</option>`).join('')}</select></td><td>${Number((n.duration/beatUnit).toFixed(2))}박</td></tr>`).join('');
-    for(const row of $('editorNotes').querySelectorAll('tr')){const note=notes[Number(row.dataset.editNote)];if(note&&noteNeedsReview(note,score)){row.classList?.add('needs-review');const cell=row.querySelector('td');if(cell){const badge=document.createElement('span');badge.className='editor-review-badge';badge.textContent='다시 듣기';cell.append(badge);}}}
+    $('editorNotes').innerHTML=notes.map((n,i)=>`<tr data-edit-note="${i}"><td>${Number((1+n.beat/beatUnit).toFixed(2))}박</td><td><select data-edit-type aria-label="${i+1}번째 음 종류"><option value="note"${n.type==='note'?' selected':''}>연주음</option><option value="rest"${n.type==='rest'?' selected':''}>쉼표</option><option value="ghost"${n.type==='ghost'?' selected':''}>뮤트 ×</option>${restDivision(n,score,level)?['start','end'].map(edge=>`<option value="insert-${edge}">쉼표 ${edge==='start'?'앞':'끝'}에 ${restDivision(n,score,level)===3?'셋잇단음':'16분음'} 입력</option>`).join(''):''}</select></td><td><select data-edit-string aria-label="${i+1}번째 음 줄">${strings.map((s,j)=>`<option value="${j}"${(n.string??0)===j?' selected':''}>${s}</option>`).join('')}</select></td><td><input data-edit-fret type="number" min="0" max="24" step="1" value="${n.fret??0}" aria-label="${i+1}번째 음 프렛"></td><td><select data-edit-finger aria-label="${i+1}번째 음 왼손 손가락"><option value="">자동</option>${['0 · 개방현','1 · 검지','2 · 중지','3 · 약지','4 · 새끼'].map((label,j)=>`<option value="${j}"${n.leftFinger===j?' selected':''}>${label}</option>`).join('')}</select></td><td><select data-edit-technique aria-label="${i+1}번째 음 연주법">${[['finger','핑거'],['slap','슬랩 T'],['pop','팝 P'],['ghost','뮤트 ×'],['slide','슬라이드'],['hammer','해머온'],['pull','풀오프']].map(([value,label])=>`<option value="${value}"${(n.technique||(n.type==='ghost'?'ghost':'finger'))===value?' selected':''}>${label}</option>`).join('')}</select></td><td>${Number((n.duration/beatUnit).toFixed(2))}박</td></tr>`).join('');
+    for(const row of $('editorNotes').querySelectorAll('tr')){const note=notes[Number(row.dataset.editNote)];if(note?.edited||note&&noteNeedsReview(note,score)){row.classList?.add('needs-review');const cell=row.querySelector('td');if(cell){const badge=document.createElement('span');badge.className='editor-review-badge';badge.textContent=note.edited?'수동 수정':'다시 듣기';cell.append(badge);}}}
     $('editorStatus').textContent=score.measures[bar-1].tip||'줄·프렛과 직접 사용할 손가락·연주법을 확인하세요.';notify('editor');
   }
   function refreshLevelStats(score){
@@ -460,13 +511,16 @@
     const before=clone(window.BassPractice.getScore()),score=clone(before),level=$('editorLevel').value,bar=Number($('editorBar').value)||1,playback=window.BassPractice.getPlaybackSettings?.();
     projectBusy('수정 내용을 적용하는 중…');
     try{
-      const notes=score.measures[bar-1].notes[level];let changed=false;
+      const notes=score.measures[bar-1].notes[level],insertions=new Map();let changed=false;
       for(const row of $('editorNotes').querySelectorAll('tr')){
-        const n=notes[Number(row.dataset.editNote)],type=row.querySelector('[data-edit-type]').value;
-        if(type==='rest'){if(n.type==='rest')continue;Object.keys(n).forEach(k=>{if(!['beat','duration'].includes(k))delete n[k];});n.type='rest';n.edited=true;changed=true;continue;}
+        const n=notes[Number(row.dataset.editNote)],choice=row.querySelector('[data-edit-type]').value;
+        const inserting=choice==='insert-start'||choice==='insert-end',type=inserting?'note':choice;
+        const division=restDivision(n,score,level),original={beat:n.beat,duration:n.duration};
+        if(type==='rest'){if(n.type==='rest')continue;Object.keys(n).forEach(k=>{if(!['beat','duration','tuplet'].includes(k))delete n[k];});n.type='rest';n.edited=true;changed=true;continue;}
         const string=Number(row.querySelector('[data-edit-string]').value),fret=Number(row.querySelector('[data-edit-fret]').value);
         if(!Number.isInteger(string)||string<0||string>=score.tuning.length)throw new Error('현재 악기의 줄을 선택해 주세요.');
         if(!Number.isInteger(fret)||fret<0||fret>24)throw new Error('프렛은 0–24 사이의 정수로 입력해 주세요.');
+        if(!row.querySelector('[data-edit-fret]').value.trim())throw new Error('프렛을 입력해 주세요.');
         const previousFret=n.fret,finger=row.querySelector('[data-edit-finger]')?.value??'',technique=row.querySelector('[data-edit-technique]')?.value||'finger';
         const selectedTechnique=type==='ghost'?'ghost':technique,selectedType=selectedTechnique==='ghost'?'ghost':type;
         let leftFinger;
@@ -481,10 +535,21 @@
         delete n.confidence;if(leftFinger===undefined)delete n.leftFinger;else n.leftFinger=leftFinger;
         n.technique=selectedTechnique;n.techniqueSource='manual';
         const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];n.name=names[n.midi%12]+(Math.floor(n.midi/12)-1);
+        if(inserting&&division)insertions.set(n,insertAtRestEdge(n,original,division,choice==='insert-end'));
       }
+      if(insertions.size)score.measures[bar-1].notes[level]=notes.flatMap(n=>insertions.get(n)||[n]);
       if(!changed){$('editorStatus').textContent='바뀐 내용이 없어요. 줄·프렛·연주법을 바꾼 뒤 적용해 주세요.';return;}
+      const originalRows=new Map(before.measures[bar-1].notes[level].map(n=>[n.beat,n]));
+      const editedRows=score.measures[bar-1].notes[level];
+      const unchanged=editedRows.map(n=>JSON.stringify(originalRows.get(n.beat))===JSON.stringify(n)?originalRows.get(n.beat):null);
       window.BassInstruments?.annotateScore(score,{preserveFingering:true});
-      refreshLevelStats(score);await window.BassPractice.loadScore(score,{keepAudio:true,level,playback});
+      unchanged.forEach((n,index)=>{if(n)editedRows[index]=n;});
+      refreshLevelStats(score);
+      for(const key of Object.keys(levels)){
+        if(key!==level)score.levels[key]=before.levels[key];
+        score.measures.forEach((m,index)=>{if(key!==level||index!==bar-1)m.notes[key]=before.measures[index].notes[key];});
+      }
+      await window.BassPractice.loadScore(score,{keepAudio:true,level,playback});
       rememberEdit(before,window.BassPractice.getScore(),level,bar);
       window.BassPractice.seekBar(bar);showResult();$('editorLevel').value=level;$('editorBar').value=bar;renderEditor();
       $('editorStatus').textContent=levels[level]+' '+bar+'마디에 수정 내용을 적용했어요. 되돌리기로 이전 상태와 비교할 수 있어요.';await persist();
@@ -550,7 +615,7 @@
     finally{busy(false);}
   }
   function currentAudioFile(){return window.BassPractice.getAudioFile?.()||projectFile;}
-  function payload(){return {name:$('savedTabName')?.value.trim().slice(0,80)||window.BassPractice.getScore().title,format:'bass-practice-project',version:1,score:clone(window.BassPractice.getScore()),analysis:analysis?clone(analysis):null,settings:activeOptions,playback:window.BassPractice.getPlaybackSettings?.()||null,sourceName:currentAudioFile()?.name||null,savedAt:new Date().toISOString()};}
+  function payload(){return {name:$('savedTabName')?.value.trim().slice(0,80)||window.BassPractice.getScore().title,format:'bass-practice-project',version:1,...(beforeManualEdit?{beforeManualEdit:clone(beforeManualEdit)}:{}),score:clone(window.BassPractice.getScore()),analysis:analysis?clone(analysis):null,settings:activeOptions,playback:window.BassPractice.getPlaybackSettings?.()||null,sourceName:currentAudioFile()?.name||null,savedAt:new Date().toISOString()};}
   function downloadProject(){
     const data=payload(),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download=`${data.score.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').slice(0,60)}-bass-project.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -565,6 +630,8 @@
     }
     const result={...data};
     if(window.BassPractice.validateScore)result.score=window.BassPractice.validateScore(data.score);
+    if(data.beforeManualEdit!=null)result.beforeManualEdit=window.BassPractice.validateScore(data.beforeManualEdit);
+    if(data.playback!=null)result.playback=window.BassPractice.validatePlaybackSettings(data.playback);
     return result;
   }
   function settingsFor(data){
@@ -601,7 +668,9 @@
     const data={...payload(),audioFile:currentAudioFile()},saveAudio=$('rememberAudio')?.checked===true;
     try{
       if(!window.BassTabLibrary)throw new Error('악보 보관함을 불러오지 못했어요.');
+      data.savedLoops=window.BassTabLibrary.readLoops(data.score,window.BassPractice.getLoopProject());
       const row=await window.BassTabLibrary.save(data,{id:asCopy?null:activeProjectId,saveAudio});
+      window.BassPractice.setLoopProject({id:row.id,grid:window.BassTabLibrary.loopKey(data.score),savedLoops:data.savedLoops});
       activeRelease=null;activeProjectId=row.id;await refreshLibrary(row.id);
       libraryStatus(`「${row.name}」을 이 브라우저에 저장했어요.${row.hasAudio?' 원곡 파일도 함께 보관합니다.':' 음원은 포함되지 않아요. 다른 기기에서는 백업 파일로 가져오세요.'}`,'success');
       return row;
@@ -615,9 +684,9 @@
     catch(e){libraryStatus(e.message||'브라우저 저장 공간을 사용할 수 없어요. JSON 백업을 이용해 주세요.','error');}
   }
   async function loadRecord(data,id=null){
-    data=validateProject(data);setStem(null);reviewStemFile=null;const file=data.audioFile||null;
-    await window.BassPractice.loadScore(data.score,{audioFile:file,source:file?'local':'synth',playback:data.playback});
-    activeRelease=null;resetEditHistory();analysis=data.analysis||null;selectedFile=projectFile=file;activeProjectId=id;activeOptions=settingsFor(data);
+    data=validateProject(data);setStem(null);reviewInput=null;reviewStemFile=null;const file=data.audioFile||null;
+    await window.BassPractice.loadScore(data.score,{audioFile:file,source:file?'local':'synth',playback:data.playback,loopProject:id&&data.savedLoops!==undefined?{id,grid:window.BassTabLibrary.loopKey(data.score),savedLoops:data.savedLoops}:null});
+    activeRelease=null;resetEditHistory();beforeManualEdit=data.beforeManualEdit||null;analysis=data.analysis||null;selectedFile=projectFile=file;activeProjectId=id;activeOptions=settingsFor(data);
     showOptions(activeOptions);showResult();
     if($('savedTabName'))$('savedTabName').value=data.name||data.score.title;
     if($('rememberAudio'))$('rememberAudio').checked=Boolean(file);
@@ -741,7 +810,7 @@
     try{
       await saveBeforeSwitch();
       await window.BassPractice.loadScore(clone(sampleScore),{source:'synth'});
-      resetEditHistory();analysis=null;reviewStemFile=null;setStem(null);projectFile=null;selectedFile=null;activeOptions=null;activeProjectId=null;activeRelease=null;if($('savedTabName'))$('savedTabName').value=sampleScore.title;if($('savedTabSelect'))$('savedTabSelect').value='';$('generationResult').hidden=true;$('noteEditor').hidden=true;
+      beforeManualEdit=null;resetEditHistory();analysis=null;reviewInput=null;reviewStemFile=null;setStem(null);projectFile=null;selectedFile=null;activeOptions=null;activeProjectId=null;activeRelease=null;if($('savedTabName'))$('savedTabName').value=sampleScore.title;if($('savedTabSelect'))$('savedTabSelect').value='';$('generationResult').hidden=true;$('noteEditor').hidden=true;
       status('기존 예시곡 「산책의 방해」를 열었어요. 새 파일을 넣어 다른 곡도 분석할 수 있어요.');
       openPractice();$('songTitle').scrollIntoView({behavior:'smooth',block:'center'});
     }catch(e){status(e.message||'예시곡을 열지 못했어요.','error');}
@@ -810,6 +879,19 @@
     try{window.localStorage.setItem(precisionPreference,$('generatorPrecision').value);}catch(_){}
     renderPrecision();
   });
+  $('recoverWithStem').addEventListener('click',()=>{
+    if(active)return;
+    $('stemSetup').open=true;
+    status('원곡과 시작 위치·길이가 같은 분리 베이스 파일을 연결한 뒤 타브 만들기를 누르세요.');
+    $('bassStemInput').focus();
+  });
+  $('recoverWithFast').addEventListener('click',()=>{
+    if(active)return;
+    $('generatorMode').value='mixed';inheritedMode=null;
+    const field=$('generatorPrecision');field.value='fast';field.dispatchEvent(new Event('change'));
+    status('빠른 혼합 채보를 선택했어요. 다른 악기의 저음도 잡힐 수 있어요. 시작하려면 타브 만들기를 누르세요.');
+    $('generateTabBtn').focus();
+  });
   $('bassStemInput')?.addEventListener('change',e=>{if(!active)setStem(e.target.files?.[0]);});
   $('clearStem')?.addEventListener('click',()=>{if(!active)setStem(null);});
   let tempoTaps=[];
@@ -840,6 +922,11 @@
   }
   $('generateTabBtn').addEventListener('click',generate);$('cancelGenerationBtn').addEventListener('click',cancel);
   $('demoAudioBtn').addEventListener('click',()=>{chooseFile(demoFile());$('generatorYoutube').value='';$('generatorBpm').value=120;$('generatorStart').value=0;$('generatorMeter').value='4/4';$('generatorMode').value='bass';generate();});
+  $('exportPreEdit').addEventListener('click',()=>{
+    if(!beforeManualEdit)return;
+    const project=payload();project.score=clone(beforeManualEdit);delete project.beforeManualEdit;
+    downloadJSON(project,'bass-tab-before-edit.json');
+  });
   $('rebuildScoreBtn').addEventListener('click',rebuild);$('exportProjectBtn').addEventListener('click',downloadProject);
   $('resumeProjectBtn').addEventListener('click',resume);$('sampleSongBtn').addEventListener('click',openSample);
   $('projectImportInput').addEventListener('change',e=>importProject(e.target.files[0]));
@@ -857,6 +944,6 @@
   $('deleteSavedTabBtn')?.addEventListener('click',hideSaved);$('undoDeleteTabBtn')?.addEventListener('click',undoHide);
   if($('savedTabName'))$('savedTabName').value=sampleScore.title;
   setInputSource(inputSource);
-  window.BassGenerator={getReviewStem:()=>reviewStemFile,applyPitchReview,parseVideoId:videoId,getActivityState,getLibraryState,getEditorState,openSaved:loadSaved,openRelease,refinger,refreshLibrary,undoEdit:()=>applyEditHistory('undo'),redoEdit:()=>applyEditHistory('redo'),nextReviewBar,subscribe(listener){if(typeof listener!=='function')throw new Error('구독 함수를 전달해 주세요.');subscribers.add(listener);return ()=>subscribers.delete(listener);}};
+  window.BassGenerator={getReviewInput:file=>reviewInput?.original===file?reviewInput:null,getReviewStem:()=>reviewInput?.original===window.BassPractice.getAudioFile()?reviewStemFile:null,applyPitchReview,parseVideoId:videoId,getActivityState,getLibraryState,getEditorState,openSaved:loadSaved,openRelease,refinger,refreshLibrary,undoEdit:()=>applyEditHistory('undo'),redoEdit:()=>applyEditHistory('redo'),nextReviewBar,subscribe(listener){if(typeof listener!=='function')throw new Error('구독 함수를 전달해 주세요.');subscribers.add(listener);return ()=>subscribers.delete(listener);}};
   findSaved();
 })();

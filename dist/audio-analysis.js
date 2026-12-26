@@ -410,7 +410,10 @@
     const mixTiming=options.referenceTiming;
     if(mixTiming?.attacks>=4&&mixTiming.tempo.confidence>tempo.confidence*.7)Object.assign(tempo,mixTiming.tempo);
     const bpm=finite(options.bpm)?clamp(Number(options.bpm),40,240):tempo.bpm;
-    const firstAttack=mixTiming?.first??attacks[0]??usable[0]?.start??0;
+    // A clip can start inside its first attack. The envelope's first rising
+    // edge may then belong to the second note. Keep the boundary note.
+    const openingNote=usable[0]?.start<=HOP/TARGET_RATE?usable[0].start:null;
+    const firstAttack=mixTiming?.first??openingNote??attacks[0]??usable[0]?.start??0;
     const meter=meterOf(options.meter),barSeconds=meter[0]*4/meter[1]*60/bpm;
     const preserveIntro=firstAttack>=barSeconds;
     const inferredStart=preserveIntro?firstAttack%barSeconds:firstAttack;

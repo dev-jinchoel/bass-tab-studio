@@ -260,6 +260,7 @@
     for(const key of ['youtube','local'])if(!Number.isFinite(value.offsets[key])||value.offsets[key]<-30||value.offsets[key]>30)fail('시작 위치 보정은 −30초에서 30초 사이여야 해요.');
     return {source:value.source,level:value.level,tempo:value.tempo,offsets:{youtube:Math.round(value.offsets.youtube*100)/100,local:Math.round(value.offsets.local*100)/100}};
   }
+  let loopProject=null;
   async function loadScore(input,options={}) {
     const next=validateScore(input),playback=validatePlaybackSettings(options.playback);
     const keepMedia=options.keepAudio===true&&!options.audioFile,previousSource=state.source,previousOffsets={...offsets};
@@ -269,6 +270,7 @@
       localAudio.removeAttribute('src');localAudio.load?.();
       $('localAudioInput').value='';$('localAudioStatus').textContent='현재 악보와 같은 곡의 음원 파일을 선택해 주세요.';
     }
+    if(!keepMedia)loopProject=options.loopProject||null;
     S=next;meter=S.meter;beatUnit=4/meter[1];beatsPerBar=meter[0]*beatUnit;
     beatSec=60/S.bpm;scoreEnd=S.firstDownbeat+S.measures.length*beatsPerBar*beatSec;
     state.level=validLevel(options.level)?options.level:playback?.level||(validLevel(state.level)?state.level:'beginner');
@@ -1055,7 +1057,7 @@
         }).catch(e=>{pause();toast(e.message||'오디오 가이드를 시작하지 못했어요.');});
       }
     });
-    localAudio.addEventListener('pause',()=>{if(state.source==='local'&&state.playing&&!sourceStarting)pause();});
+    localAudio.addEventListener('pause',()=>{if(state.source==='local'&&state.playing&&!sourceStarting&&!localAudio.ended)pause();});
     localAudio.addEventListener('waiting',()=>{if(state.source==='local'){mediaWaiting=true;holdExternal();}});
     localAudio.addEventListener('seeking',()=>{if(state.source==='local'){mediaWaiting=true;holdExternal();}});
     localAudio.addEventListener('playing',()=>{if(inputCaptureActive){localAudio.pause();return;}if(state.source==='local'){mediaWaiting=false;lastExternalTime=null;lastExternalAdvance=ctx?.currentTime||0;}});
@@ -1066,7 +1068,15 @@
       else if(!sourceStarting&&sourceIsPlaying())reanchorExternal(clamp(localAudio.currentTime-state.offset,0,scoreEnd));
     }});
     localAudio.addEventListener('ratechange',()=>{if(state.source==='local')applyTempo(localAudio.playbackRate*S.bpm);});
-    localAudio.addEventListener('ended',()=>{if(state.source==='local'&&state.playing){pause();toast('오디오 파일 재생이 끝났어요.');}});
+    localAudio.addEventListener('ended',()=>{
+      if(state.source!=='local'||!state.playing||!localAudio.ended)return;
+      // The media element may end before the next 25 ms transport tick.
+      const end=startOf(state.loopEnd+1)+state.offset;
+      if(state.loop&&Math.abs(localAudio.currentTime-end)<=.015){
+        seek(startOf(state.loopStart));return;
+      }
+      pause();toast('오디오 파일 재생이 끝났어요.');
+    });
     localAudio.addEventListener('error',()=>{if(state.source==='local'){pause();const message='이 오디오 파일을 읽지 못했어요. MP3, WAV 등 지원되는 파일을 선택해 주세요.';$('localAudioStatus').textContent=message;mixStatus(message,'error');}});
     document.addEventListener('keydown',e=>{
       const interactive=isInteractiveTarget(e.target);
@@ -1095,6 +1105,6 @@
     tone({midi,type:'note',velocity:.8},ctx.currentTime+.015,.64,output);
     setTimeout(()=>output.disconnect(),900);
   }
-  window.BassPractice={needsPitchReview,auditionPitch,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
+  window.BassPractice={getLoopProject:()=>loopProject,setLoopProject:value=>{loopProject=value;notifyPracticeState();},needsPitchReview,auditionPitch,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,validatePlaybackSettings,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
     seekBar:n=>seek(startOf(clamp(Math.round(Number(n)||1),1,S.measures.length))),midiBytes};
 })();

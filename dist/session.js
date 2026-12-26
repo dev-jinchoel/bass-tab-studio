@@ -7,15 +7,10 @@
   const track = $('mapTrack'), canvas = $('noteMap'), seek = $('mapSeek');
   if (!player || !canvas || !track || !seek) return;
   const ctx = canvas.getContext('2d');
-  let pendingStart = null, lastScore, lastLevel, storageKey, saved = [];
+  let pendingStart = null, lastScore, lastLevel, lastLoopProject, storageKey, saved = [];
   const levels = {beginner:'초급',intermediate:'중급',advanced:'상급'};
   const catalog = window.BassRepertoire || {};
 
-  function keyFor(score) {
-    // Include the time grid: a different excerpt or bar alignment is a different loop set.
-    return 'bassroom.loops.1.' + JSON.stringify([score.videoId || score.title, score.kind,
-      score.youtubeStart||0, score.firstDownbeat, score.bpm, score.meter, score.measures.length]);
-  }
   function message(value) { $('mapFeedback').textContent = value; }
   function storeLoops(next) {
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
@@ -79,11 +74,18 @@
   let preview=null;
   const reviewList=$('publicReviewBars'),reviewBlank=$('publicReviewEmpty'),reviewCheck=$('publicReviewCheck');
   const reviewAligned=$('publicReviewAligned'),reviewMessage=$('publicReviewResult'),topButton=$('publicBackTop');
-  let checkVersion=0, reviewAudioFile=null, worker=null, cancelRange=null;
+  let checkVersion=0, reviewAudioFile=null, reviewAudioOffset=null, worker=null, cancelRange=null;
   let audioCacheFile=null,audioCache=null;
-  function clearNoteCheck(){
+  const batchRun=$('barReviewRun'),batchCancel=$('barReviewCancel'),batchRows=$('barReviewRows'),batchNotes=$('barReviewNotes');
+  function setReviewBusy(busy){
+    reviewCheck.disabled=busy;batchRun.disabled=busy;
+    for(const button of batchRows.querySelectorAll('button'))button.disabled=busy;
+    batchNotes.closest('fieldset').disabled=busy;batchCancel.hidden=!busy;
+  }
+  function clearNoteCheck(keepRows=false){
     checkVersion++;cancelRange?.();cancelRange=null;worker?.terminate();worker=null;
-    if(reviewCheck)reviewCheck.disabled=false;
+    setReviewBusy(false);
+    if(keepRows!==true)batchRows.replaceChildren();
     if(reviewMessage)reviewMessage.textContent='';
     if(reviewAligned)reviewAligned.checked=false;
   }
@@ -98,11 +100,13 @@
     reviewBlank.hidden=sorted.length>0;
     reviewList.replaceChildren(...sorted.map(([bar,entries])=>{
       const first=entries[0], control=document.createElement('button');
-      control.type='button';control.textContent=bar+'마디 · '+entries.length+'음';
+      const score=player.getScore(),beatsPerBar=score.meter[0]*4/score.meter[1];
+      const seconds=Math.floor(score.firstDownbeat+((bar-1)*beatsPerBar+first.beat)*60/score.bpm);
+      const time=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      control.type='button';control.textContent=bar+'마디 · '+entries.length+'음 · '+time;
       control.addEventListener('click',()=>{
-        player.pause();player.setLoopRange({startBar:bar,endBar:bar,enabled:true});
-        player.seekNote(bar,first.beat);inspect(bar,first.beat);
-        $('inspectNoteSelect').focus({preventScroll:true});
+        inspect(bar,first.beat);
+        $('inspectNoteSelect').focus();
       });
       return control;
     }));
@@ -131,7 +135,7 @@
   }
   function queryPitch(payload){
     return new Promise((resolve,reject)=>{
-      const w=new Worker(new URL('./review-range-worker.js?v=20261214',document.baseURI));worker=w;
+      const w=new Worker(new URL('./review-range-worker.js?v=20261226b',document.baseURI));worker=w;
       const finish=(fn,value)=>{clearTimeout(timer);w.terminate();if(worker===w){worker=null;cancelRange=null;}fn(value);};
       const timer=setTimeout(()=>finish(reject,new Error('재분석이 지연됐어요. 다시 시도해 주세요.')),10000);
       cancelRange=()=>finish(resolve,{midi:null});
@@ -140,41 +144,117 @@
       w.postMessage(payload,[payload.samples.buffer]);
     });
   }
+  const reviewSource=$('reviewSource');
+  const stemPicker=$('reviewStemInput'),stemStatus=$('reviewStemStatus');
+  let linkedStem=null,stemVersion=0;
+  function reviewStem(){
+    if(linkedStem)return linkedStem.ready?linkedStem.file:null;
+    return window.BassGenerator.getReviewStem?.();
+  }
+  function resetStem(){
+    stemVersion++;linkedStem=null;stemPicker.value='';stemStatus.textContent='';
+    $('inspectStem').hidden=!reviewStem();
+  }
+  stemPicker.addEventListener('change',async()=>{
+    const file=stemPicker.files[0],original=player.getAudioFile();
+    resetStem();clearNoteCheck();stopPreview();reviewSource.value='auto';
+    if(!file)return;
+    if(!original){stemStatus.textContent='먼저 연습실에서 원곡 파일을 연결해 주세요.';return;}
+    const version=stemVersion;
+    linkedStem={file,ready:false};
+    $('inspectStem').hidden=true;
+    stemStatus.textContent='원곡과 분리 파일의 길이를 확인하고 있어요.';
+    try{
+      const originalAudio=await loadReviewAudio(original);
+      if(version!==stemVersion)return;
+      const stemAudio=await loadReviewAudio(file);
+      if(version!==stemVersion||original!==player.getAudioFile())return;
+      const difference=Math.abs(stemAudio.duration-originalAudio.duration);
+      if(difference>.35)throw new Error('두 파일의 길이가 '+difference.toFixed(2)+'초 달라요. 같은 시작과 끝으로 내보낸 파일을 선택해 주세요.');
+      clearNoteCheck();linkedStem.ready=true;
+      stemStatus.textContent=file.name+' · 길이 확인 완료. 두 파일을 듣고 같은 녹음과 시작 위치인지 확인해 주세요.';
+      $('inspectStem').hidden=false;
+    }catch(error){if(version===stemVersion)stemStatus.textContent='분리 파일 보류 · '+error.message;}
+  });
+  reviewSource.addEventListener('change',clearNoteCheck);
   reviewAligned?.addEventListener('change',()=>{
     if(!reviewAligned.checked){clearNoteCheck();}
   });
-  reviewCheck?.addEventListener('click',async()=>{
+  async function runReview(batch){
     if(!selection)return;
     const file=player.getAudioFile();
     if(!file){reviewMessage.textContent='먼저 원곡 파일을 연결해 주세요. 영상 링크만으로는 확인할 수 없어요.';return;}
     if(!reviewAligned.checked){reviewMessage.textContent='같은 녹음인지 확인하고 시작 위치를 맞춘 뒤 체크해 주세요.';return;}
+    let input;
+    if(reviewSource.value==='solo')input={file,label:'직접 확인한 베이스 단독 파일'};
+    else if(linkedStem){
+      if(!linkedStem.ready){reviewMessage.textContent='후보 보류 · 분리 파일의 길이 확인 상태를 확인해 주세요.';return;}
+      input={file:linkedStem.file,label:'다시 연결한 베이스 트랙'};
+    }else input=window.BassGenerator.getReviewInput(file);
+    if(!input){reviewMessage.textContent='후보 보류 · 혼합 원곡의 저음만으로 연주 악기를 구분할 수 없어요. 만들기에서 분리 트랙을 연결하거나 베이스 단독 녹음을 선택해 주세요.';return;}
     const target=selection,offset=player.getPlaybackSettings().offsets?.local||0;
-    const note=target.score.measures[target.bar-1].notes[target.level].find(n=>n.type==='note'&&n.beat===target.beat);
-    if(!note)return;
+    const notes=target.score.measures[target.bar-1].notes[target.level];
+    const beats=batch?Array.from(batchNotes.querySelectorAll('input:checked'),el=>Number(el.value)):[target.beat];
+    const targets=notes.filter(n=>n.type==='note'&&beats.includes(n.beat));
+    if(!targets.length){reviewMessage.textContent='검사할 음을 하나 이상 선택해 주세요.';return;}
     const seq=++checkVersion;
-    const beat=60/target.score.bpm;
-    const t=target.score.firstDownbeat+((target.bar-1)*target.score.meter[0]*4/target.score.meter[1]+note.beat)*beat+offset;
-    const duration=beat*note.duration;
-    if(!Number.isFinite(duration)||duration<=0){reviewMessage.textContent='이 음의 길이를 확인하지 못했어요.';return;}
-    reviewCheck.disabled=true;reviewMessage.textContent='로컬 음원을 재분석하고 있어요…';
+    const current=()=>seq===checkVersion&&selection===target&&player.getAudioFile()===file&&
+      (player.getPlaybackSettings().offsets?.local||0)===offset;
+    setReviewBusy(true);batchRows.replaceChildren();reviewMessage.textContent='로컬 음원을 재분석하고 있어요…';
     try{
-      const audio=await loadReviewAudio(file);
-      if(seq!==checkVersion||selection!==target||player.getAudioFile()!==file)return;
+      const audio=await loadReviewAudio(input.file);
+      for(const [i,note] of targets.entries()){
+        if(!current())return;
+        if(batch)reviewMessage.textContent=(i+1)+' / '+targets.length+'음 검사 중';
+        let result;
+        try{result=await checkAudioNote(audio,target,note,offset);}
+        catch(error){if(!batch)throw error;result='후보 보류 · '+error.message;}
+        if(!current())return;
+        if(!batch){reviewMessage.textContent=input.label+' · '+result;return;}
+        const row=document.createElement('li'),open=document.createElement('button');
+        open.type='button';open.disabled=true;open.textContent=beatOf(note.beat,target.score)+'박 · '+nameOf(note.midi)+' 확인';
+        open.addEventListener('click',()=>{
+          inspect(target.bar,note.beat,'',true);
+          reviewMessage.textContent=input.label+' · '+result;
+          $('inspectNoteSelect').focus({preventScroll:true});
+        });
+        row.append(open,' '+result);batchRows.append(row);
+      }
+      reviewMessage.textContent=input.label+' · '+targets.length+'음 검사 완료';
+    }catch(error){if(current())reviewMessage.textContent=error.message||'다른 음원 파일로 다시 확인해 주세요.';}
+    finally{if(seq===checkVersion)setReviewBusy(false);}
+  }
+  reviewCheck.addEventListener('click',()=>runReview(false));
+  batchRun.addEventListener('click',()=>runReview(true));
+  batchCancel.addEventListener('click',()=>{
+    clearNoteCheck();reviewMessage.textContent='검사를 취소했어요.';batchRun.focus({preventScroll:true});
+  });
+  async function checkAudioNote(audio,target,note,offset){
+      const beat=60/target.score.bpm;
+      const t=target.score.firstDownbeat+((target.bar-1)*target.score.meter[0]*4/target.score.meter[1]+note.beat)*beat+offset;
+      const duration=beat*note.duration;
+      if(!Number.isFinite(duration)||duration<=0)throw new Error('이 음의 길이를 확인하지 못했어요.');
       if(t<0||t>=audio.duration)throw new Error('선택한 음이 파일 범위를 벗어났어요. 원곡 시작 위치를 확인해 주세요.');
+      const checkedEnd=t+Math.min(duration,1.5);
+      if(checkedEnd>audio.duration+.001)throw new Error('음원 끝에서 검토 구간이 잘렸어요. 파일과 시작 위치를 확인해 주세요.');
       const rate=audio.sampleRate, from=Math.max(0,Math.floor((t-.22)*rate)), to=Math.min(audio.length,Math.ceil((t+Math.min(duration,1.5)+.24)*rate));
       const left=audio.getChannelData(0), right=audio.numberOfChannels>1?audio.getChannelData(1):null;
       const pick=right?BassAnalyzer.preferredBassChannel(left.subarray(from,to),right.subarray(from,to),rate):0;
       const samples=Float32Array.from(left.subarray(from,to),(v,i)=>pick===1?right[from+i]:pick===null?(v+right[from+i])*.5:v);
-      const found=await queryPitch({samples,rate,strings:target.score.tuning.length,start:t-from/rate,end:Math.min(t+duration,audio.duration)-from/rate});
-      if(seq!==checkVersion||selection!==target||file!==player.getAudioFile())return;
-      if((player.getPlaybackSettings().offsets?.local||0)!==offset){reviewMessage.textContent='시작 위치가 바뀌었어요. 다시 확인해 주세요.';return;}
+      const found=await queryPitch({samples,rate,strings:target.score.tuning.length,start:t-from/rate,end:Math.min(checkedEnd,audio.duration)-from/rate});
+      if(found.midi===null&&!found.reason&&!found.error)return '';
       if(found.error)throw new Error(found.error);
-      reviewMessage.textContent=found.midi===null?'뚜렷한 음높이 후보가 없어요. 원곡을 직접 비교해 보세요.':
+      const holdMessage={
+        'no-stable-pitch':'안정적으로 검출된 음이 없어요.',
+        'multiple-pitches':'선택 구간 안에 서로 다른 음높이가 검출됐어요.',
+        'short-coverage':'같은 음이 검출된 시간이 '+found.covered.toFixed(2)+'초로, 확인 구간 '+found.duration.toFixed(2)+'초의 65%에 미치지 못했어요.'
+      };
+      let result=found.midi===null?'후보 보류 · '+(holdMessage[found.reason]||'음높이를 확인하기 어려워요.')+' 원음을 들어 보세요.':
         found.midi===note.midi?'악보와 같은 음높이 후보가 나왔어요. 박자와 운지는 직접 확인해 주세요.':
         '후보 '+nameOf(found.midi)+' · 악보 '+nameOf(note.midi)+'. 원음과 가이드로 확인하세요. 악보는 바꾸지 않았어요.';
-    }catch(error){if(seq===checkVersion)reviewMessage.textContent=error.message||'다른 음원 파일로 다시 확인해 주세요.';}
-    finally{if(seq===checkVersion)reviewCheck.disabled=false;}
-  });
+      if(found.midi!==null)result+=' · 확인한 '+found.duration.toFixed(2)+'초 중 같은 음 '+found.covered.toFixed(2)+'초';
+      return result+' · 음원 '+t.toFixed(2)+'–'+checkedEnd.toFixed(2)+'초';
+  }
 
   function stopPreview(){
     if(!preview)return;
@@ -202,28 +282,38 @@
     audio.volume=Math.min(1,Math.max(0,(player.getState().songVolume??85)/100));
     audio.src=url;audio.preload='auto';
   }
-  $('inspectStem').addEventListener('click',()=>previewFile(window.BassGenerator.getReviewStem()));
+  $('inspectStem').addEventListener('click',()=>previewFile(reviewStem(),player.getPlaybackSettings().offsets?.local||0));
   $('inspectClip').addEventListener('click',()=>previewFile(player.getAudioFile(),player.getPlaybackSettings().offsets?.local||0));
   window.addEventListener('pagehide',stopPreview);
   function hideInspector(){
     stopPreview();clearNoteCheck();selection=null;$('noteInspector').hidden=true;$('inspectorFeedback').textContent='';
     for(const group of $('deskBars').querySelectorAll('[data-selected]'))group.removeAttribute('data-selected');
   }
-  function inspect(bar,beat,feedback=''){
+  function inspect(bar,beat,feedback='',keepRows=false){
     const score=player.getScore(),state=player.getState();
     const notes=score.measures[bar-1]?.notes[state.level]||[];
     const n=notes.find(n=>n.type==='note'&&(beat==null||Math.abs(n.beat-beat)<1e-7));
     if(!n){hideInspector();message(bar+'마디에는 확인할 연주음이 없어요.');return;}
-    stopPreview();clearNoteCheck();selection={bar,beat:n.beat,level:state.level,score};
+    stopPreview();clearNoteCheck(keepRows);selection={bar,beat:n.beat,level:state.level,score};
     $('noteInspector').hidden=false;
     $('inspectorLocation').textContent=levels[state.level]+' · '+bar+'마디 '+beatOf(n.beat,score)+'박';
     $('inspectorTitle').textContent=nameOf(n.midi)+' · '+(score.tuning.length-n.string)+'번 줄 '+n.fret+'프렛';
     const reason=n.reviewed?'직접 확인한 음이에요.':n.reviewReason==='pitch_disagreement'?'음높이를 찾는 두 방법의 결과가 달라요. 원곡과 가이드의 옥타브를 비교해 보세요.':n.reviewReason==='grid_shift'?'실제 소리가 시작한 시각과 악보의 격자 사이에 차이가 있어요. 박자를 비교해 보세요.':player.needsPitchReview(n)?'음높이의 근거가 약한 음이에요. 원곡에서 같은 높이로 들리는지 확인해 보세요.':'원곡과 비교해 음높이를 확인할 수 있어요.';
     const onset=Number.isFinite(n.sourceStart)?' · 감지 시각 '+n.sourceStart.toFixed(2)+'초':'';
-    $('inspectorReason').textContent=reason+onset;
+    const mixed=score.analysis?.mode==='mixed'&&!score.provenance?.source?.separation;
+    $('inspectorReason').textContent=reason+onset+(mixed?' 빠른 합주 채보에서는 반주나 킥도 음으로 잡힐 수 있어요. 아래에 분리 베이스 파일을 연결해 확인하세요.':'');
     const select=$('inspectNoteSelect');select.replaceChildren();
     for(const entry of notes)if(entry.type==='note'){
       const op=document.createElement('option');op.value=entry.beat;op.textContent=beatOf(entry.beat,score)+'박 · '+nameOf(entry.midi);select.append(op);
+    }
+    const marked=notes.filter(entry=>player.needsPitchReview(entry)).slice(0,8);
+    $('barReview').hidden=!marked.length;
+    if(!keepRows){
+      batchNotes.replaceChildren(...marked.map(entry=>{
+        const label=document.createElement('label'),box=document.createElement('input');
+        box.type='checkbox';box.value=entry.beat;box.checked=true;
+        label.append(box,' '+beatOf(entry.beat,score)+'박 '+nameOf(entry.midi)+' ');return label;
+      }));
     }
     select.value=n.beat;
     for(const button of $('noteInspector').querySelectorAll('[data-pitch-delta]')){
@@ -231,7 +321,7 @@
       button.disabled=!score.tuning.some(open=>midi>=open&&midi<=open+24);
     }
     $('confirmPitch').disabled=n.reviewed===true;
-    $('inspectStem').hidden=!window.BassGenerator.getReviewStem?.();
+    $('inspectStem').hidden=!reviewStem();
     $('inspectClip').hidden=!player.getAudioFile?.();
     $('inspectSource').disabled=!player.getAudioFile?.()&&!score.videoId;
     $('inspectSource').title=$('inspectSource').disabled?'원곡 파일을 먼저 연결해 주세요.':'선택한 마디를 원곡과 함께 재생';
@@ -306,18 +396,25 @@
   function render() {
     const score=player.getScore(), state=player.getState(), n=score.measures.length;
     if(state.playing&&preview)stopPreview();
-    if(reviewAudioFile!==player.getAudioFile()){reviewAudioFile=player.getAudioFile();audioCache=null;audioCacheFile=null;clearNoteCheck();}
+    const file=player.getAudioFile(),offset=player.getPlaybackSettings().offsets?.local||0;
+    if(reviewAudioFile!==file||reviewAudioOffset!==offset){
+      stopPreview();
+      if(reviewAudioFile!==file){resetStem();reviewSource.value='auto';audioCache=null;audioCacheFile=null;}
+      reviewAudioFile=file;reviewAudioOffset=offset;clearNoteCheck();
+    }
+    const project=player.getLoopProject();
+    if(score!==lastScore||project!==lastLoopProject){
+      lastLoopProject=project;
+      storageKey=window.BassTabLibrary.loopKey(score,project?.id);
+      pendingStart=null;message('');
+      try{saved=window.BassTabLibrary.readLoops(score,project);}
+      catch(_){saved=[];message('저장한 반복 구간을 읽지 못했어요.');}
+      renderLoops();
+    }
     if (score!==lastScore || state.level!==lastLevel) {
       if(selection)hideInspector();
-      const key=keyFor(score);
-      if(key!==storageKey){
-        storageKey=key;pendingStart=null;message('');
-        try { const rows=JSON.parse(localStorage.getItem(key)||'[]');
-          saved=Array.isArray(rows)?rows.filter(r=>r && Number.isInteger(r.a)&&Number.isInteger(r.b)&&r.a>=1&&r.a<=r.b&&r.b<=n).slice(0,24):[];
-        } catch(_){saved=[];}
-        renderLoops();
-      }
       if(lastScore!==score){
+        resetStem();reviewSource.value='auto';
         const notes=score.measures.flatMap(m=>Object.values(m.notes).flat()).filter(n=>n.type!=='rest');
         const select=$('sessionStrings');select.value=score.tuning.length;
         for(const option of select.options){
@@ -356,12 +453,11 @@
     const score=player.getScore(),state=player.getState();
     const barBeats=score.meter[0]*4/score.meter[1],position=(state.pos-score.firstDownbeat)*score.bpm/60;
     const startOf=entry=>(entry.bar-1)*barBeats+entry.beat;
-    let idx=reviewNotes.findIndex((entry,i)=>startOf(entry)>=position-1e-6 && !(i===lastReview&&Math.abs(startOf(entry)-position)<1e-5));
-    if(idx<0)idx=0;
-    const note=reviewNotes[idx];lastReview=idx;
-    player.pause();player.setLoopRange({startBar:note.bar,endBar:note.bar,enabled:true});
-    player.seekNote(note.bar,note.beat);inspect(note.bar,note.beat);
-    message(note.bar+'마디 · '+Number((1+note.beat*score.meter[1]/4).toFixed(2))+'박 · '+(score.tuning.length-note.string)+'번 줄 '+note.fret+'프렛. 재생하면 이 마디를 반복해요.');
+    const next=lastReview<0?reviewNotes.findIndex(entry=>startOf(entry)>=position-1e-6):(lastReview+1)%reviewNotes.length;
+    lastReview=Math.max(0,next);
+    const note=reviewNotes[lastReview];
+    inspect(note.bar,note.beat);
+    $('inspectNoteSelect').focus();
   });
   $('sessionStrings').addEventListener('change',async event=>{
     const select=event.target;select.disabled=true;

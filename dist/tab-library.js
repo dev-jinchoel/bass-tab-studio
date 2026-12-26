@@ -8,6 +8,22 @@
   'use strict';
   const DB_NAME='bass-practice-projects-v1',DB_VERSION=2,MAX_PROJECTS=100,MAX_BACKUP_BYTES=32*1024*1024;
   const STORES=['tabs','tabRecords','tabAudio'];
+  function loopKey(score,id){
+    const prefix=id?'bassroom.loops.project.1.'+id+'.':'bassroom.loops.1.';
+    return prefix+JSON.stringify([score.videoId||score.title,score.kind,
+      score.youtubeStart||0,score.firstDownbeat,score.bpm,score.meter,score.measures.length]);
+  }
+  function checkedLoops(rows,bars){
+    if(!Array.isArray(rows)||rows.length>24||rows.some(r=>!r||!Number.isInteger(r.a)||
+      !Number.isInteger(r.b)||r.a<1||r.b<r.a||r.b>bars))throw new Error('반복 구간은 악보 안의 마디로 최대 24개까지 저장할 수 있어요.');
+    return rows.map(({a,b})=>({a,b}));
+  }
+  function readLoops(score,project){
+    const value=root.localStorage?.getItem(loopKey(score,project?.id));
+    const sameGrid=!project?.grid||project.grid===loopKey(score);
+    const seed=sameGrid?(project?.savedLoops||[]):[];
+    return checkedLoops(value==null?seed:JSON.parse(value),score.measures.length);
+  }
   function create(environment={}){
     const idb=environment.indexedDB||root.indexedDB;
     const now=environment.now||(()=>new Date().toISOString());
@@ -20,6 +36,8 @@
       if(!input||input.format!=='bass-practice-project'||input.version!==1||!input.score||!Array.isArray(input.score.measures))throw new Error('저장할 악보 데이터가 올바르지 않아요.');
       const savedAt=now(),name=String(input.name||input.score.title||'내 베이스 악보').trim().slice(0,80)||'내 베이스 악보';
       const record={format:'bass-practice-project',version:1,id,name,score:input.score,analysis:input.analysis||null,settings:input.settings||null,playback:input.playback||null,sourceName:typeof input.sourceName==='string'?input.sourceName.slice(0,240):null,savedAt,createdAt:existing?.createdAt||savedAt};
+      if(input.beforeManualEdit)record.beforeManualEdit=input.beforeManualEdit;
+      if(input.savedLoops!==undefined)record.savedLoops=checkedLoops(input.savedLoops,input.score.measures.length);
       return record;
     }
     function metadata(record,hasAudio,trashedAt=null){return {id:record.id,name:record.name,title:String(record.score.title||'').slice(0,80),savedAt:record.savedAt,createdAt:record.createdAt,stringCount:record.score.tuning?.length||4,bpm:record.score.bpm,bars:record.score.measures.length,hasAudio,sourceName:record.sourceName,trashedAt};}
@@ -97,7 +115,7 @@
           try{
             if(r.result.filter(row=>!row.trashedAt).length+inputs.length>MAX_PROJECTS)throw new Error('가져온 악보를 더하면 100곡을 넘어요. 보관함을 먼저 정리해 주세요.');
             const result=[],used=new Set(r.result.map(row=>row.id));
-            for(const input of inputs){let id=makeId();if(used.has(id))throw new Error('악보 번호가 중복됐어요. 다시 시도해 주세요.');used.add(id);const record=recordFor(input,id),meta=metadata(record,false);tx.objectStore('tabRecords').put(record,id);store.put(meta,id);result.push(meta);}
+            for(const input of inputs){let id=makeId();if(used.has(id))throw new Error('악보 번호가 중복됐어요. 다시 시도해 주세요.');used.add(id);const record=recordFor({...input,savedLoops:input.savedLoops===undefined?[]:input.savedLoops},id),meta=metadata(record,false);tx.objectStore('tabRecords').put(record,id);store.put(meta,id);result.push(meta);}
             done(result);
           }catch(error){fail(error);}
         };
@@ -116,12 +134,18 @@
           const ids=rows.result.filter(row=>!row.trashedAt).map(row=>row.id),projects=[];let pending=ids.length,total=0;
           if(!pending){done({format:'bass-tab-library',version:1,exportedAt:now(),projects});return;}
           for(const id of ids){const r=tx.objectStore('tabRecords').get(id);r.onsuccess=()=>{
-            try{if(r.result){const {id:ignore,...record}=r.result;total+=JSON.stringify(record).length*3;if(total>MAX_BACKUP_BYTES)throw new Error('전체 백업이 너무 커요. 악보를 하나씩 프로젝트 파일로 저장해 주세요.');projects.push(record);}if(--pending===0)done({format:'bass-tab-library',version:1,exportedAt:now(),projects});}catch(error){fail(error);}
+            try{if(r.result){const {id:ignore,...record}=r.result;record.savedLoops=readLoops(record.score,record.savedLoops===undefined?null:r.result);
+              total+=JSON.stringify(record).length*3;if(total>MAX_BACKUP_BYTES)throw new Error('전체 백업이 너무 커요. 악보를 하나씩 프로젝트 파일로 저장해 주세요.');projects.push(record);}
+              if(--pending===0){
+                const backup={format:'bass-tab-library',version:1,exportedAt:now(),projects};
+                if(new Blob([JSON.stringify(backup,null,2)]).size>MAX_BACKUP_BYTES)throw new Error('전체 백업이 32 MB를 넘어요. 악보를 개별 프로젝트로 저장해 주세요.');
+                done(backup);
+              }}catch(error){fail(error);}
           };}
         };
       });
     }
     return {ready,list,get,save,saveMany,trash,restore:id=>trash(id,false),exportAll};
   }
-  return {...create(),create,dbName:DB_NAME,version:DB_VERSION,maxProjects:MAX_PROJECTS,maxBackupBytes:MAX_BACKUP_BYTES};
+  return {...create(),create,loopKey,readLoops,dbName:DB_NAME,version:DB_VERSION,maxProjects:MAX_PROJECTS,maxBackupBytes:MAX_BACKUP_BYTES};
 });
