@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = x => String(x).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const validLevel=value=>['beginner','intermediate','advanced'].includes(value);
+  const validLevel=value=>['starter','beginner','intermediate','advanced'].includes(value);
   const standardTunings={4:[28,33,38,43],5:[23,28,33,38,43],6:[23,28,33,38,43,48]};
   const pitchNames=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
   const stringNames=()=>S.tuning.map(m=>pitchNames[m%12]);
@@ -238,7 +238,36 @@
     if(input.analysis&&typeof input.analysis==='object')try{result.analysis=JSON.parse(JSON.stringify(input.analysis));}catch(_){}
     if(input.provenance&&typeof input.provenance==='object')try{result.provenance=JSON.parse(JSON.stringify(input.provenance));}catch(_){}
     if(input.physicalGuidance&&typeof input.physicalGuidance==='object')try{result.physicalGuidance=JSON.parse(JSON.stringify(input.physicalGuidance));}catch(_){}
+    deriveStarter(result,barBeats);
     return result;
+  }
+  // 입문: always rebuilt from 초급 — one held root per half bar (per bar in odd meters), open strings when possible
+  function deriveStarter(score,barBeats){
+    const half=score.meter[0]%2===0?barBeats/2:barBeats;
+    const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+    for(const m of score.measures){
+      const src=m.notes.beginner.filter(n=>n.type==='note');
+      const out=[];
+      for(let t=0;t<barBeats-1e-6;t+=half){
+        const end=t+half;let best=null,bw=-1;
+        for(const n of src){
+          const o=Math.max(t,n.beat),e=Math.min(end,n.beat+n.duration);
+          if(e<=o)continue;
+          const w=(e-o)+(Math.abs(n.beat-t)<1e-6?half:0)+(n.tieFromPrevious&&n.beat<=t+1e-6?half*.5:0)+(60-n.midi)/120;
+          if(w>bw){bw=w;best=n;}
+        }
+        if(!best){out.push({beat:t,duration:half,type:'rest'});continue;}
+        let string=best.string,fret=best.fret;
+        const open=score.tuning.indexOf(best.midi);if(open>=0){string=open;fret=0;}
+        const prev=out[out.length-1];
+        if(prev&&prev.type==='note'&&prev.midi===best.midi){prev.duration+=half;continue;}
+        out.push({beat:t,duration:half,type:'note',string,fret,midi:best.midi,velocity:.72,name:names[best.midi%12]+(Math.floor(best.midi/12)-1)});
+      }
+      m.notes.starter=out;
+    }
+    const notes=score.measures.flatMap(m=>m.notes.starter).filter(n=>n.type!=='rest'),frets=notes.map(n=>n.fret);
+    const levels={starter:{title:'입문 · 근음 길게',description:'초급 악보에서 반 마디마다 근음 하나만 골라 길게 쳐요. 초급을 고치면 입문도 따라 바뀌어요.',facts:[`${notes.length}개 연주음`,'반 마디 단위'],goal:'원곡과 같이 들으며 코드가 바뀌는 곳만 맞춰 보세요.',noteCount:notes.length,fretRange:frets.length?[Math.min(...frets),Math.max(...frets)]:[0,0]}};
+    score.levels=Object.assign(levels,score.levels);
   }
   function attachLocalAudio(file) {
     if(localURL)URL.revokeObjectURL(localURL);
@@ -515,6 +544,25 @@
     clickBus=ctx.createGain();clickBus.gain.value=state.metronome?state.clickVolume/100:0;clickBus.connect(runBus);
     countInBus=ctx.createGain();countInBus.gain.value=state.clickVolume/100;countInBus.connect(runBus);
   }
+  // guide sound: 'classic' keeps the original triangle synth, others come from bassynth.js
+  let guideToneName='finger';
+  try{guideToneName=localStorage.getItem('bass-guide-tone-v1')||'finger';}catch(_){}
+  const guideCache=new Map();
+  function guideBuffer(midi){
+    const tones=window.BTS&&window.BTS.TONES;
+    if(!tones||!tones[guideToneName]||tones[guideToneName].classic||!Number.isInteger(midi))return null;
+    const key=guideToneName+':'+midi;
+    if(guideCache.has(key))return guideCache.get(key);
+    const sr=24000,data=window.BTS.render(midi,guideToneName,sr),buf=ctx.createBuffer(1,data.length,sr);
+    buf.getChannelData(0).set(data);guideCache.set(key,buf);return buf;
+  }
+  function setGuideTone(name){
+    const tones=window.BTS&&window.BTS.TONES;
+    if(!tones||!tones[name])return;
+    guideToneName=name;guideCache.clear();
+    try{localStorage.setItem('bass-guide-tone-v1',name);}catch(_){}
+    const sel=$('guideTone');if(sel&&sel.value!==name)sel.value=name;
+  }
   function tone(n,when,duration,output=guideBus) {
     if(!output)return;
     const env=ctx.createGain();env.connect(output);
@@ -523,6 +571,14 @@
       const b=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.07),ctx.sampleRate),v=b.getChannelData(0);
       for(let i=0;i<v.length;i++)v[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.015));
       const src=ctx.createBufferSource();src.buffer=b;const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=650;src.connect(filter);filter.connect(env);env.gain.setValueAtTime(.22,when);src.start(when);src.stop(when+.075);return;
+    }
+    const buffer=guideBuffer(n.midi);
+    if(buffer){
+      // modelled bass voice (bassynth.js): held for the note length, then a short release
+      const src=ctx.createBufferSource();src.buffer=buffer;
+      const level=velocity*1.45;
+      env.gain.setValueAtTime(level,when);env.gain.setValueAtTime(level,when+length);env.gain.setTargetAtTime(.0001,when+length,.035);
+      src.connect(env);src.start(when);src.stop(when+length+.3);return;
     }
     const f=440*Math.pow(2,(n.midi-69)/12);
     env.gain.setValueAtTime(0,when);env.gain.linearRampToValueAtTime(velocity,when+.007);env.gain.exponentialRampToValueAtTime(Math.max(.003,velocity*.42),when+Math.min(.15,length*.45));env.gain.setTargetAtTime(.0001,when+length*.72,Math.max(.018,length*.09));
@@ -997,6 +1053,13 @@
     a.href=url;a.download=`${filename}-${state.level}-${state.tempo}bpm.mid`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('현재 난이도의 베이스 MIDI를 저장했어요. 뮤트음은 MIDI에서 생략됩니다.');
   }
   function wire() {
+    const toneSelect=$('guideTone');
+    if(toneSelect&&window.BTS){
+      toneSelect.innerHTML=Object.entries(window.BTS.TONES).map(([k,v])=>`<option value="${k}">${esc(k==='classic'?'기존 가이드음':v.n)}</option>`).join('');
+      if(!window.BTS.TONES[guideToneName])guideToneName='finger';
+      toneSelect.value=guideToneName;
+      toneSelect.addEventListener('change',()=>{setGuideTone(toneSelect.value);auditionPitch(33);toast(`가이드 음색: ${toneSelect.options[toneSelect.selectedIndex].text}`);});
+    }
     if($('showFingeringToggle')){
       $('showFingeringToggle').checked=state.showFingering;
       $('showFingeringToggle').addEventListener('change',e=>{state.showFingering=e.target.checked;renderScore();savePrefs();});
@@ -1105,6 +1168,6 @@
     tone({midi,type:'note',velocity:.8},ctx.currentTime+.015,.64,output);
     setTimeout(()=>output.disconnect(),900);
   }
-  window.BassPractice={getLoopProject:()=>loopProject,setLoopProject:value=>{loopProject=value;notifyPracticeState();},needsPitchReview,auditionPitch,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,validatePlaybackSettings,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
+  window.BassPractice={getLoopProject:()=>loopProject,setLoopProject:value=>{loopProject=value;notifyPracticeState();},needsPitchReview,auditionPitch,setGuideTone,getGuideTone:()=>guideToneName,seekNote:(bar,beat)=>seek(startOf(clamp(Math.round(bar),1,S.measures.length))+clamp(beat,0,beatsPerBar-.001)*beatSec),getState:practiceState,getScore:()=>S,getAudioFile:()=>localFile,getPlaybackSettings,get score(){return S;},validateScore,validatePlaybackSettings,loadScore,pause,setInputCaptureActive,setLoopRange,setTempo,resumeFollowing,
     seekBar:n=>seek(startOf(clamp(Math.round(Number(n)||1),1,S.measures.length))),midiBytes};
 })();
