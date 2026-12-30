@@ -7,16 +7,18 @@
   <meta name="description" content="4현·5현·6현 베이스를 위한 음원 분석과 타브 제작. 저장한 악보, 추천 운지, 마디별 연습과 전체 악보를 한곳에서.">
   <title>베이스 연습실 · 내 곡으로 타브 만들기</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c5f06b'/%3E%3Cpath d='M19 17v30m9-30v30m9-30v30m9-30v30M15 25h36M15 39h36' stroke='%2315191c' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=20261204-accuracy5">
+  <link rel="stylesheet" href="./styles.css?v=20261230a">
   <link rel="stylesheet" href="./generator.css?v=20261204-accuracy5">
   <link rel="stylesheet" href="./studio.css?v=20261204-accuracy5">
   <link rel="stylesheet" href="./practice-tools.css?v=20261204-accuracy5">
   <link rel="stylesheet" href="./collection-tools.css?v=20261204-accuracy5">
   <link rel="stylesheet" href="./workspace-ui.css?v=20261204-accuracy5">
+  <script src="./bassynth.js?v=20261230" defer></script>
   <script src="./bass-instruments.js?v=20261204-accuracy5" defer></script>
   <script src="./score-data.js" defer></script>
-  <script src="./full-score.js?v=20261204-accuracy5" defer></script>
-  <script src="./app.js?v=20261226j" defer></script>
+  <script src="./full-score.js?v=20261230a" defer></script>
+  <script src="./app.js?v=20261230a" defer></script>
+  <script src="./musicxml-export.js?v=20261230" defer></script>
   <script src="./audio-analysis.js?v=20261226e" defer></script>
   <script src="./tab-library.js?v=20261226h" defer></script>
   <script src="./tab-audio-capture.js?v=20261204-stereo" defer></script>
@@ -24,10 +26,13 @@
   <script src="./service-config.js?v=20261204-accuracy5" defer></script>
   <script src="./link-audio-source.js?v=20261204-accuracy5" defer></script>
   <script src="./studio-catalog.js?v=20261204-accuracy5" defer></script>
-  <script src="./generator.js?v=20261226k" defer></script>
+  <script src="./generator.js?v=20261230a" defer></script>
   <script src="./practice-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./collection-tools.js?v=20261204-accuracy5" defer></script>
   <script src="./workspace-ui.js?v=20261204-accuracy5" defer></script>
+  <script src="./chordsolo.js?v=20261230" defer></script>
+  <script src="./studio-plus.js?v=20261230" defer></script>
+  <link rel="stylesheet" href="./studio-plus.css?v=20261230">
   <link rel="stylesheet" href="./session.css?v=public-review-20261226i">
   <script src="./session.js?v=20261226i" defer></script>
 </head>
@@ -57,6 +62,7 @@
     </nav>
     <div class="top-actions">
       <span class="private-label">4 · 5 · 6현 베이스</span>
+      <button id="musicxmlBtn" aria-label="기타프로용 MusicXML 파일로 저장" title="줄·프렛을 그대로 유지해서 기타프로8·MuseScore에서 열 수 있어요" class="button button-quiet"><svg class="icon"><use href="#i-download"/></svg><span>MusicXML</span></button>
       <button id="midiBtn" aria-label="MIDI 파일로 저장" class="button button-quiet"><svg class="icon"><use href="#i-download"/></svg><span>MIDI 저장</span></button>
       <button id="printBtn" aria-label="전체 악보 인쇄 및 PDF 저장" class="button button-quiet"><svg class="icon"><use href="#i-print"/></svg><span>인쇄 / PDF</span></button>
     </div>
@@ -133,6 +139,7 @@
         <div id="myLoops" class="saved-loops" aria-label="저장한 연습 구간"></div>
       </section>
       <div id="levelTabs" class="level-tabs" role="group" aria-label="연주 난이도">
+        <button class="level-tab" data-level="starter" aria-pressed="false"><span class="level-name">입문</span><span class="level-hint">반 마디에 근음 하나</span><span class="level-indicator" aria-hidden="true"></span></button>
         <button class="level-tab active" data-level="beginner" aria-pressed="true"><span class="level-name">초급</span><span class="level-hint">쉬운 리듬부터 차근차근</span><span class="level-indicator" aria-hidden="true"></span></button>
         <button class="level-tab" data-level="intermediate" aria-pressed="false"><span class="level-name">중급</span><span class="level-hint">리듬과 움직임을 더해서</span><span class="level-indicator" aria-hidden="true"></span></button>
         <button class="level-tab" data-level="advanced" aria-pressed="false"><span class="level-name">상급</span><span class="level-hint">세부 리듬까지 차근차근</span><span class="level-indicator" aria-hidden="true"></span></button>
@@ -179,7 +186,7 @@
         </div>
         <div class="mixer-levels" aria-label="소리별 음량">
           <div class="mixer-channel"><div class="range-label"><label for="songVolume">원곡 / 음원</label><output id="songVolumeValue" for="songVolume">60%</output></div><input id="songVolume" type="range" min="0" max="100" step="1" value="60" aria-label="원곡 음량" disabled><span class="channel-note">노래의 크기</span></div>
-          <div class="mixer-channel"><div class="range-label"><label for="guideVolume">베이스 가이드</label><output id="guideVolumeValue" for="guideVolume">80%</output></div><input id="guideVolume" type="range" min="0" max="100" step="1" value="80" aria-label="베이스 가이드 음량"><span class="channel-note">선택한 난이도의 TAB 소리</span></div>
+          <div class="mixer-channel"><div class="range-label"><label for="guideVolume">베이스 가이드</label><output id="guideVolumeValue" for="guideVolume">80%</output></div><input id="guideVolume" type="range" min="0" max="100" step="1" value="80" aria-label="베이스 가이드 음량"><span class="channel-note">선택한 난이도의 TAB 소리</span><label class="guide-tone"><span>음색</span><select id="guideTone" aria-label="베이스 가이드 음색"></select></label></div>
           <div class="mixer-channel"><div class="range-label"><label for="clickVolume">메트로놈</label><output id="clickVolumeValue" for="clickVolume">35%</output></div><input id="clickVolume" type="range" min="0" max="100" step="1" value="35" aria-label="메트로놈 음량"><span class="channel-note">박자와 시작 전 카운트</span></div>
         </div>
         <p id="sourceHelp" class="mixer-help">베이스만 먼저 익히거나, 위의 원곡 재생 버튼으로 노래와 함께 연습하세요.</p>
@@ -234,7 +241,7 @@
           <button id="backToPracticeBtn" class="button button-quiet" type="button">마디별 연습으로</button>
         </header>
         <div class="full-score-toolbar">
-          <label for="fullScoreLevel">난이도<select id="fullScoreLevel"><option value="beginner">초급</option><option value="intermediate">중급</option><option value="advanced">상급</option></select></label>
+          <label for="fullScoreLevel">난이도<select id="fullScoreLevel"><option value="starter">입문</option><option value="beginner">초급</option><option value="intermediate">중급</option><option value="advanced">상급</option></select></label>
           <label for="fullScoreScale">보기 크기<select id="fullScoreScale"><option value="fit">화면에 맞춤</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select></label>
           <p id="fullScoreSummary" class="full-score-summary" aria-live="polite">초급 · 66마디</p>
           <button id="fullScorePrintBtn" class="button button-outline" type="button"><svg class="icon"><use href="#i-print"/></svg>전체 악보 인쇄 / PDF</button>

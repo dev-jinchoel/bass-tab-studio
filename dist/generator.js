@@ -556,6 +556,31 @@
     }catch(e){$('editorStatus').textContent=e.message;}
     finally{busy(false);}
   }
+  // generic edit entry point for keyboard editing and chord tools: one undo step per call
+  async function applyScoreEdit(mutate,{level,bar=1,beat=0,seek=true}={}){
+    if(active)throw new Error('다른 작업이 끝난 뒤 다시 해 주세요.');
+    const player=window.BassPractice,original=player.getScore(),state=player.getState(),score=clone(original);
+    const lv=level||state.level;
+    if(mutate(score)===false)return false;
+    window.BassInstruments?.annotateScore(score,{preserveFingering:true});refreshLevelStats(score);
+    const playback=player.getPlaybackSettings?.();
+    await player.loadScore(score,{keepAudio:true,level:lv,playback});
+    rememberEdit(original,player.getScore(),lv,bar);notify('editor');
+    if(state.loop)player.setLoopRange({startBar:state.loopStart,endBar:state.loopEnd,enabled:true});
+    if(seek)player.seekNote(bar,beat);
+    persist();
+    return true;
+  }
+  // open a generated score (chord solo) as a new library entry, keeping the original untouched
+  async function openAsCopy(score,{keepAudio=false,level='advanced'}={}){
+    if(active)throw new Error('다른 작업이 끝난 뒤 다시 해 주세요.');
+    const player=window.BassPractice;
+    window.BassInstruments?.annotateScore(score,{preserveFingering:false});refreshLevelStats(score);
+    const playback=keepAudio?player.getPlaybackSettings?.():undefined;
+    await player.loadScore(score,{keepAudio,level,playback});
+    resetEditHistory();beforeManualEdit=null;
+    return persist({force:true,asCopy:true});
+  }
   async function applyPitchReview(selection,delta){
     const player=window.BassPractice, original=player.getScore(), state=player.getState();
     if(active||original!==selection.score||state.level!==selection.level)throw new Error('현재 악보에서 음을 다시 선택해 주세요.');
@@ -944,6 +969,6 @@
   $('deleteSavedTabBtn')?.addEventListener('click',hideSaved);$('undoDeleteTabBtn')?.addEventListener('click',undoHide);
   if($('savedTabName'))$('savedTabName').value=sampleScore.title;
   setInputSource(inputSource);
-  window.BassGenerator={getReviewInput:file=>reviewInput?.original===file?reviewInput:null,getReviewStem:()=>reviewInput?.original===window.BassPractice.getAudioFile()?reviewStemFile:null,applyPitchReview,parseVideoId:videoId,getActivityState,getLibraryState,getEditorState,openSaved:loadSaved,openRelease,refinger,refreshLibrary,undoEdit:()=>applyEditHistory('undo'),redoEdit:()=>applyEditHistory('redo'),nextReviewBar,subscribe(listener){if(typeof listener!=='function')throw new Error('구독 함수를 전달해 주세요.');subscribers.add(listener);return ()=>subscribers.delete(listener);}};
+  window.BassGenerator={applyScoreEdit,openAsCopy,getReviewInput:file=>reviewInput?.original===file?reviewInput:null,getReviewStem:()=>reviewInput?.original===window.BassPractice.getAudioFile()?reviewStemFile:null,applyPitchReview,parseVideoId:videoId,getActivityState,getLibraryState,getEditorState,openSaved:loadSaved,openRelease,refinger,refreshLibrary,undoEdit:()=>applyEditHistory('undo'),redoEdit:()=>applyEditHistory('redo'),nextReviewBar,subscribe(listener){if(typeof listener!=='function')throw new Error('구독 함수를 전달해 주세요.');subscribers.add(listener);return ()=>subscribers.delete(listener);}};
   findSaved();
 })();
