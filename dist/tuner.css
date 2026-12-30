@@ -1,0 +1,46 @@
+.tuner-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:22px 22px 18px;border:1px solid #3e4b4f;border-radius:16px;background:#1b2225;color:var(--text);box-shadow:0 24px 70px #000a}
+.tuner-dialog::backdrop{background:#0b0f11b8}
+.tuner-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+.tuner-head h2{font-size:1.25rem;font-weight:800;letter-spacing:-.03em}
+.tuner-head p{font-size:.8125rem;color:var(--muted);margin-top:4px;line-height:1.6;word-break:keep-all}
+.tuner-x{font-size:1rem;color:#b8c6c6}
+.tuner-input{display:grid;grid-template-columns:1fr 150px;gap:10px;margin-top:16px;align-items:end}
+.tuner-input label{display:flex;flex-direction:column;gap:5px;font-size:.75rem;color:#a5b5b2;min-width:0}
+.tuner-input select{width:100%;min-width:0}
+.tuner-input .button{grid-column:1/-1;min-width:0}
+.tuner-meter{position:relative;height:8px;border-radius:5px;background:#11171a;border:1px solid #303c40;margin-top:14px;overflow:hidden}
+.tuner-meter i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#5d8c3c,#c5f06b 72%,#ffd36b 90%,#ff7b6b);transition:width .06s linear}
+.tuner-meter b{position:absolute;right:4px;top:-3px;font-size:.5625rem;color:#ff8d7d;opacity:0}
+.tuner-meter b.on{opacity:1}
+.tuner-display{text-align:center;margin-top:12px;padding:6px 0 4px;border-radius:14px;background:#151b1e;border:1px solid #2c373b;transition:border-color .2s,background .2s}
+.tuner-gauge{width:min(320px,100%);display:block;margin:0 auto}
+.tuner-gauge .tk{stroke:#55656a;stroke-width:1.2}
+.tuner-gauge .tk.big{stroke:#90a3a3;stroke-width:2}
+.tuner-gauge .zone{fill:none;stroke:color-mix(in srgb,var(--accent) 38%,transparent);stroke-width:12}
+.tuner-gauge .lbl{font:9px 'IBM Plex Mono',monospace;fill:#7e9090}
+.tuner-gauge .needle{transform-origin:100px 104px;transition:transform .09s linear}
+.tuner-gauge .needle line{stroke:#e9f1ef;stroke-width:2.4;stroke-linecap:round}
+.tuner-gauge .needle circle{fill:#e9f1ef}
+.tuner-note{margin-top:2px;font-family:'IBM Plex Mono',monospace;font-weight:600;line-height:1}
+.tuner-note span{font-size:3.5rem;color:#e9f1ef}
+.tuner-note small{font-size:1.125rem;color:#8a9c9c;margin-left:2px}
+.tuner-cents{font-size:.9375rem;font-weight:600;margin-top:8px;color:#c9d6d3;min-height:1.6em;word-break:keep-all;padding:0 8px}
+.tuner-hz{font:.75rem 'IBM Plex Mono',monospace;color:#7f9393;margin:4px 0 8px}
+.tuner-display[data-state=idle] .needle,.tuner-display[data-state=listening] .needle{opacity:.25;transform:rotate(0)}
+.tuner-display[data-state=hold]{opacity:.65}
+.tuner-display[data-state=in-tune]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,#151b1e)}
+.tuner-display[data-state=in-tune] .tuner-note span,.tuner-display[data-state=in-tune] .tuner-cents{color:var(--accent)}
+.tuner-display[data-state=in-tune] .needle line,.tuner-display[data-state=in-tune] .needle circle{stroke:var(--accent);fill:var(--accent)}
+.tuner-display[data-state=off] .tuner-cents{color:#ffd18a}
+.tuner-strings{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.tuner-strings button{flex:1 1 0;min-width:46px;min-height:46px;border-radius:9px;background:#20292c;border:1px solid #37444a;color:#c7d4d1;font-family:'IBM Plex Mono',monospace;line-height:1.1}
+.tuner-strings button b{font-size:1.0625rem}
+.tuner-strings button small{font-size:.6875rem;color:#7f9393;margin-left:1px}
+.tuner-strings .tuner-auto{font-family:inherit;font-size:.8125rem;font-weight:600;flex:1.3 1 0}
+.tuner-strings button.near{border-color:var(--accent);color:var(--accent)}
+.tuner-strings button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 16%,#20292c);border-color:var(--accent);color:var(--accent)}
+.tuner-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.tuner-a4{font-size:.8125rem;color:#a5b5b2;display:flex;align-items:center;gap:6px}
+.tuner-a4 input{width:64px;min-height:36px;border:1px solid #46524f;border-radius:6px;background:#171e21;color:#e2ecea;padding:4px 6px;font-family:'IBM Plex Mono',monospace}
+.tuner-status{font-size:.6875rem;color:#7f9393;line-height:1.7;margin-top:12px;word-break:keep-all}
+@media(max-width:600px){.tuner-input{grid-template-columns:1fr}.tuner-note span{font-size:3rem}.tuner-dialog{padding:18px 14px 14px}}

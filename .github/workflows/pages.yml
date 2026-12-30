@@ -43,6 +43,7 @@ jobs:
           python -m unittest discover -s server/tests -p 'test_*.py'
           node tools/check-public-site.cjs
           node tools/check-studio-plus.cjs
+          node tools/check-tuner.cjs
 
   verify-link-service:
     runs-on: ubuntu-latest
